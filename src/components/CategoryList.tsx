@@ -12,6 +12,7 @@ import {
   Laptop,
   Layers,
   BookOpen,
+  Wrench,
 } from 'lucide-react';
 import { localizeCategory } from '../lib/i18nData';
 
@@ -31,6 +32,7 @@ const iconMap: Record<string, React.ReactNode> = {
   Laptop: <Laptop className="w-5 h-5" />,
   Layers: <Layers className="w-5 h-5" />,
   BookOpen: <BookOpen className="w-5 h-5" />,
+  Wrench: <Wrench className="w-5 h-5" />,
 };
 
 export const CategoryList: React.FC<CategoryListProps> = ({
@@ -58,6 +60,7 @@ export const CategoryList: React.FC<CategoryListProps> = ({
     'kitchen-home': 3,
     'home-appliances': 4,
     'books': 5,
+    'services': 6,
   };
 
   // Filter rules:

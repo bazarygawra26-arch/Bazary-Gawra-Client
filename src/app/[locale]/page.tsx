@@ -264,6 +264,13 @@ export default function LocaleHomePage() {
       if (selectedCategory === 'electronics') {
         return pCat.includes('electronics') || pCat.includes('ئەلیکترۆنیات');
       }
+      if (selectedCategory === 'services') {
+        return (
+          pCat.includes('service') ||
+          pCat.includes('خزمەتگوزاری') ||
+          pCat.includes('الخدمات')
+        );
+      }
       if (
         selectedCategory === 'beauty-personal-care' ||
         selectedCategory === 'beauty'

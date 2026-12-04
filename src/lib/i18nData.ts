@@ -74,6 +74,16 @@ const categoryDict: Record<string, { en: string; ckb: string; ar: string }> = {
     ckb: 'کتێب',
     ar: 'الكتب',
   },
+  'services': {
+    en: 'Services',
+    ckb: 'خزمەتگوزاری',
+    ar: 'الخدمات',
+  },
+  'service': {
+    en: 'Services',
+    ckb: 'خزمەتگوزاری',
+    ar: 'الخدمات',
+  },
   'other': {
     en: 'Other',
     ckb: 'هی تر',
@@ -198,6 +208,9 @@ export function localizeCategory(raw: string | undefined, lang: string): string 
   }
   if (lower.includes('book') || lower.includes('کتێب') || lower.includes('پەرتووک') || lower.includes('کتاب') || lower.includes('كتب')) {
     return categoryDict['books'][l];
+  }
+  if (lower.includes('service') || lower.includes('خزمەتگوزاری') || lower.includes('خدم')) {
+    return categoryDict['services'][l];
   }
   if (lower.includes('other') || lower.includes('هی تر') || lower.includes('أخرى')) {
     return categoryDict['other'][l];

@@ -11,6 +11,7 @@ const defaultCategoryImages: Record<string, string> = {
   'beauty-personal-care': 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?auto=format&fit=crop&w=600&q=80',
   'local-food-honey': 'https://images.unsplash.com/photo-1587049352851-8d4e89133924?auto=format&fit=crop&w=600&q=80',
   'books': 'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=600&q=80',
+  'services': 'https://images.unsplash.com/photo-1581578731548-c6464f3c3d2c?auto=format&fit=crop&w=600&q=80',
   'other': 'https://images.unsplash.com/photo-1513519245088-0e12902e5a38?auto=format&fit=crop&w=600&q=80',
 };
 
@@ -23,6 +24,7 @@ const defaultCategoryIcons: Record<string, string> = {
   'beauty': 'Sparkles',
   'local-food-honey': 'Sparkles',
   'books': 'BookOpen',
+  'services': 'Wrench',
   'other': 'Layers',
 };
 
