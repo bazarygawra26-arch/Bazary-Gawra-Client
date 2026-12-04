@@ -20,6 +20,7 @@ interface AILoadingStateProps {
   className?: string;
 }
 
+
 const FEATURE_MESSAGES: Record<string, Record<Lang, string>> = {
   search: {
     en: 'AI is searching for products…',
