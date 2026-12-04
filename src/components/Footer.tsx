@@ -4,7 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useLanguage } from '../context/LanguageContext';
-import { MapPin } from 'lucide-react';
+import { MapPin, Phone } from 'lucide-react';
 import { SupportedLanguage } from '../types';
 
 export const Footer: React.FC = () => {
@@ -48,6 +48,19 @@ export const Footer: React.FC = () => {
             <div className="flex items-center gap-2 text-xs text-neutral-500 pt-1">
               <MapPin className="w-3.5 h-3.5 text-[#657A52]" />
               <span>Sulaymaniyah • Erbil • Duhok — Kurdistan Region, Iraq</span>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-neutral-600 pt-1">
+              <Phone className="w-3.5 h-3.5 text-[#8C5E00]" />
+              <span>
+                {isKu ? 'پەیوەندی:' : language === 'ar' ? 'للاتصال:' : 'Contact:'}
+              </span>
+              <a
+                href="tel:+9647771502586"
+                dir="ltr"
+                className="font-bold text-neutral-900 hover:text-[#8C5E00] hover:underline"
+              >
+                0777 1502586
+              </a>
             </div>
           </div>
 
