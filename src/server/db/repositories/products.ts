@@ -474,7 +474,7 @@ export async function getProductsForComparison(productIds: string[], lang: 'en' 
   return all.filter((p) => productIds.includes(p.id));
 }
 
-export export interface CreateProductInput {
+export interface CreateProductInput {
   stock_quantity?: number;
   low_stock_threshold?: number;
   is_available?: boolean;

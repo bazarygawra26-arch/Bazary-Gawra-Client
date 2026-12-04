@@ -28,7 +28,7 @@ export function SupplierDashboard() {
   const [businessType, setBusinessType] = useState<Supplier['business_type']>('wholesaler');
   const [contactPerson, setContactPerson] = useState('');
   const [phone, setPhone] = useState('');
-  const [countryCode, setCountryCode] = useState('');
+  const [countryCode, setCountryCode] = useState('IQ');
   const [governorateCode, setGovernorateCode] = useState('');
   const [city, setCity] = useState('');
   const [locationValid, setLocationValid] = useState(false);
@@ -134,13 +134,10 @@ export function SupplierDashboard() {
           }
           if (!active) return;
           setCategories(
-            categoryResult.flatMap((category: Category) => [
-              { slug: category.slug, name: category.name },
-              ...(category.subcategories || []).map((subcategory) => ({
-                slug: subcategory.slug,
-                name: `${category.name} — ${subcategory.name}`,
-              })),
-            ])
+            categoryResult.map((category: Category) => ({
+              slug: category.slug,
+              name: category.name,
+            }))
           );
           setState({ status: 'application' });
         }

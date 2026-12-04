@@ -75,10 +75,14 @@ export function LocationFields({
   const [customCityAllowed, setCustomCityAllowed] = useState(false);
   const [locationDataKey, setLocationDataKey] = useState('');
   const [locationLoadFailure, setLocationLoadFailure] = useState<{ key: string; message: string } | null>(null);
-  const locationRequestKey = `${locale}:${countryCode}:${governorateCode}`;
-  const hasCurrentLocationData = Boolean(countryCode && locationDataKey === locationRequestKey);
+  const countryOptions = countriesLocale === locale ? countries : [];
+  const isSingleCountry = countryOptions.length === 1;
+  const singleCountry = isSingleCountry ? countryOptions[0] : null;
+  const effectiveCountryCode = singleCountry ? singleCountry.value : countryCode;
+  const locationRequestKey = `${locale}:${effectiveCountryCode}:${governorateCode}`;
+  const hasCurrentLocationData = Boolean(effectiveCountryCode && locationDataKey === locationRequestKey);
   const isLoadingCountries = countriesLocale !== locale && countryLoadFailure?.locale !== locale;
-  const isLoadingOptions = Boolean(countryCode) &&
+  const isLoadingOptions = Boolean(effectiveCountryCode) &&
     !hasCurrentLocationData &&
     locationLoadFailure?.key !== locationRequestKey;
   const loadError =
@@ -87,11 +91,18 @@ export function LocationFields({
       : locationLoadFailure?.key === locationRequestKey
         ? locationLoadFailure.message
         : '';
-  const countryOptions = countriesLocale === locale ? countries : [];
   const governorateOptions = hasCurrentLocationData ? governorates : [];
   const cityOptions = hasCurrentLocationData ? cities : [];
   const currentPhoneCode = hasCurrentLocationData ? phoneCode : '';
   const currentCustomCityAllowed = hasCurrentLocationData && customCityAllowed;
+
+  useEffect(() => {
+    if (singleCountry && countryCode !== singleCountry.value) {
+      onCountryChange(singleCountry.value);
+      onGovernorateChange('');
+      onCityChange('');
+    }
+  }, [countryCode, onCityChange, onCountryChange, onGovernorateChange, singleCountry]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -99,7 +110,7 @@ export function LocationFields({
     async function loadCountries() {
       try {
         const response = await fetch(`/api/locations?lang=${locale}`, {
-          cache: 'force-cache',
+          cache: 'no-store',
           signal: controller.signal,
         });
         const result = await response.json() as LocationResponse;
@@ -127,14 +138,14 @@ export function LocationFields({
   useEffect(() => {
     const controller = new AbortController();
 
-    if (!countryCode) return () => controller.abort();
+    if (!effectiveCountryCode) return () => controller.abort();
 
     async function loadLocationOptions() {
       try {
-        const params = new URLSearchParams({ country: countryCode, lang: locale });
+        const params = new URLSearchParams({ country: effectiveCountryCode, lang: locale });
         if (governorateCode) params.set('governorate', governorateCode);
         const response = await fetch(`/api/locations?${params.toString()}`, {
-          cache: 'force-cache',
+          cache: 'no-store',
           signal: controller.signal,
         });
         const result = await response.json() as LocationResponse;
@@ -160,7 +171,7 @@ export function LocationFields({
 
     void loadLocationOptions();
     return () => controller.abort();
-  }, [countryCode, governorateCode, labels.locationUnavailable, locale, locationRequestKey]);
+  }, [effectiveCountryCode, governorateCode, labels.locationUnavailable, locale, locationRequestKey]);
 
   useEffect(() => {
     const hasValidGovernorate = governorateOptions.length === 0 || Boolean(governorateCode);
@@ -173,12 +184,12 @@ export function LocationFields({
     onValidityChange(
       !isLoadingCountries &&
       !isLoadingOptions &&
-      Boolean(countryCode && currentPhoneCode && hasValidGovernorate && hasValidCity)
+      Boolean(effectiveCountryCode && currentPhoneCode && hasValidGovernorate && hasValidCity)
     );
   }, [
     city,
     cities,
-    countryCode,
+    effectiveCountryCode,
     currentCustomCityAllowed,
     currentPhoneCode,
     governorateCode,
@@ -190,33 +201,46 @@ export function LocationFields({
   ]);
 
   const isCityDisabled =
-    !countryCode ||
+    !effectiveCountryCode ||
     isLoadingOptions ||
     (governorateOptions.length > 0 && !governorateCode);
 
   return (
     <div className="grid gap-4 sm:grid-cols-2" dir={dir}>
-      <SearchableSelect
-        id={`${idPrefix}-country`}
-        label={labels.country}
-        value={countryCode}
-        options={countryOptions}
-        placeholder={isLoadingCountries ? labels.loading : labels.countryPlaceholder}
-        searchPlaceholder={labels.countrySearch}
-        clearLabel={labels.clear}
-        emptyMessage={labels.noOptions}
-        moreResultsMessage={labels.moreResults}
-        disabled={isLoadingCountries || countryOptions.length === 0}
-        error={error && !countryCode ? error : undefined}
-        dir={dir}
-        locale={locale === 'ku' ? 'ckb' : locale}
-        onChange={(value) => {
-          onCountryChange(value);
-          onGovernorateChange('');
-          onCityChange('');
-          onPhoneChange('');
-        }}
-      />
+      {singleCountry ? (
+        <div>
+          <label htmlFor={`${idPrefix}-country`} className={labelClassName}>{labels.country}</label>
+          <input
+            id={`${idPrefix}-country`}
+            type="text"
+            readOnly
+            value={singleCountry.label}
+            className={`${inputClassName} cursor-default bg-neutral-50 font-medium text-neutral-800`}
+          />
+        </div>
+      ) : (
+        <SearchableSelect
+          id={`${idPrefix}-country`}
+          label={labels.country}
+          value={effectiveCountryCode}
+          options={countryOptions}
+          placeholder={isLoadingCountries ? labels.loading : labels.countryPlaceholder}
+          searchPlaceholder={labels.countrySearch}
+          clearLabel={labels.clear}
+          emptyMessage={labels.noOptions}
+          moreResultsMessage={labels.moreResults}
+          disabled={isLoadingCountries || countryOptions.length === 0}
+          error={error && !effectiveCountryCode ? error : undefined}
+          dir={dir}
+          locale={locale === 'ku' ? 'ckb' : locale}
+          onChange={(value) => {
+            onCountryChange(value);
+            onGovernorateChange('');
+            onCityChange('');
+            onPhoneChange('');
+          }}
+        />
+      )}
 
       {governorateOptions.length > 0 && (
         <SearchableSelect
@@ -229,7 +253,7 @@ export function LocationFields({
           clearLabel={labels.clear}
           emptyMessage={labels.noOptions}
           moreResultsMessage={labels.moreResults}
-          disabled={!countryCode || isLoadingOptions}
+          disabled={!effectiveCountryCode || isLoadingOptions}
           error={error && !governorateCode ? error : undefined}
           dir={dir}
           locale={locale === 'ku' ? 'ckb' : locale}

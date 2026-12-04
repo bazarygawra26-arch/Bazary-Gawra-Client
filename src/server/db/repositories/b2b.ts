@@ -12,69 +12,10 @@ import {
   PurchaseOrderStatus,
 } from '../../../types';
 
-// In-memory fallback stores
-const rfqsFallbackStore: RFQ[] = [
-  {
-    id: 'rfq-demo-1',
-    rfq_number: 'RFQ-2026-001',
-    buyer_id: 'buyer-demo-1',
-    buyer_name: 'Slemani Retail Chain',
-    buyer_business_name: 'Slemani Retail Chain Ltd.',
-    title: 'Commercial Espresso Machines for 3 New Branches',
-    category_slug: 'coffee-machines',
-    target_price_iqd: 2500000,
-    quantity: 6,
-    unit_measure: 'units',
-    specifications: 'Dual boiler, 220V/50Hz, commercial 58mm portafilter, 2 years local service warranty required.',
-    delivery_location: 'Sulaymaniyah (Salim St & Sarchinar)',
-    required_delivery_date: '2026-12-15',
-    status: 'open',
-    quotations_count: 2,
-    created_at: new Date(Date.now() - 3600000 * 24).toISOString(),
-    items: [
-      {
-        id: 'rfq-item-1',
-        item_name: 'Commercial Dual Boiler Espresso Machine',
-        quantity: 6,
-        target_unit_price_iqd: 2500000,
-        specifications: 'Stainless steel, UL/CE certified',
-      },
-    ],
-  },
-];
+// In-memory fallback stores (empty until real B2B records are created)
+const rfqsFallbackStore: RFQ[] = [];
 
-const quotationsFallbackStore: Quotation[] = [
-  {
-    id: 'quote-demo-1',
-    quotation_number: 'QUO-2026-101',
-    rfq_id: 'rfq-demo-1',
-    rfq_title: 'Commercial Espresso Machines for 3 New Branches',
-    supplier_id: 'sup-demo-1',
-    supplier_name: 'Mesopotamia Kitchen & HoReCa Importers',
-    supplier_owner_id: 'owner-sup-1',
-    unit_price_iqd: 2350000,
-    quantity: 6,
-    subtotal_iqd: 14100000,
-    delivery_cost_iqd: 150000,
-    total_amount_iqd: 14250000,
-    delivery_days: 5,
-    payment_terms: '50% upon order confirmation, 50% upon delivery inspection',
-    validity_date: '2026-12-31',
-    availability_status: 'in_stock',
-    notes: 'Direct European import with official 2-year warranty and free installation in Sulaymaniyah.',
-    status: 'submitted',
-    created_at: new Date(Date.now() - 3600000 * 12).toISOString(),
-    items: [
-      {
-        id: 'q-item-1',
-        item_name: 'Commercial Dual Boiler Espresso Machine (Italian Pump)',
-        quantity: 6,
-        unit_price_iqd: 2350000,
-        subtotal_iqd: 14100000,
-      },
-    ],
-  },
-];
+const quotationsFallbackStore: Quotation[] = [];
 
 const purchaseOrdersFallbackStore: PurchaseOrder[] = [];
 
