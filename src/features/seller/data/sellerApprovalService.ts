@@ -136,6 +136,15 @@ export async function approveSellerApplication(
   if (error) throw new Error(`Failed to approve seller: ${error.message}`);
 
   if (seller.owner_id) {
+    // Ensure auth user's email is confirmed so they can log in right after approval
+    try {
+      await supabaseAdmin.auth.admin.updateUserById(seller.owner_id, {
+        email_confirm: true,
+      });
+    } catch (confirmErr) {
+      console.warn('[seller-approval] Could not auto-confirm seller email:', confirmErr);
+    }
+
     // Ensure profile role allows seller capabilities without overriding admin roles
     const { data: ownerProfile } = await (supabaseAdmin as any)
       .from('profiles')

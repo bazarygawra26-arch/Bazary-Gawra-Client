@@ -5,6 +5,7 @@ import { env } from '../../../../config/env';
 import { validateLocation } from '../../../../server/locations';
 import { supabaseAdmin } from '../../../../server/db/supabaseAdmin';
 import { createNotification } from '../../../../server/db/repositories/notifications';
+import { sendSellerStatusEmail } from '../../../../server/email/sendSellerStatusEmail';
 import { Database } from '../../../../types/database';
 
 export const dynamic = 'force-dynamic';
@@ -126,6 +127,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
   }
 
+  if (body && typeof body === 'object' && 'store_website' in body) {
+    const rawSite = String((body as Record<string, unknown>).store_website ?? '').trim();
+    if (rawSite && !/^https?:\/\//i.test(rawSite)) {
+      (body as Record<string, unknown>).store_website = `https://${rawSite}`;
+    }
+  }
+
   const parsed = registrationSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -180,18 +188,60 @@ export async function POST(request: NextRequest) {
   const authClient = createClient<Database>(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const metadata = getRegistrationMetadata(registration, location, fullPhone, categorySlugs);
+  const normalizedEmail = registration.email.trim();
+
+  let createdUserId: string | null = null;
+  let createdSession: { access_token: string; refresh_token: string } | null = null;
+  let confirmationEmailSent = false;
+
   const { data, error } = await authClient.auth.signUp({
-    email: registration.email.trim(),
+    email: normalizedEmail,
     password: registration.password,
     options: {
-      data: getRegistrationMetadata(registration, location, fullPhone, categorySlugs),
+      data: metadata,
     },
   });
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    const errMsg = (error.message || '').toLowerCase();
+    const errCode = ((error as { code?: string }).code || '').toLowerCase();
+    const isEmailDeliveryOrRateLimit =
+      errCode === 'over_email_send_rate_limit' ||
+      errMsg.includes('rate limit') ||
+      errMsg.includes('confirmation email') ||
+      errMsg.includes('sending email') ||
+      errMsg.includes('smtp');
+
+    // Free-tier Supabase Auth only allows 2 confirmation emails/hour.
+    // Fall back to admin.createUser so seller/user registration never fails because of SMTP limits.
+    if (isEmailDeliveryOrRateLimit && supabaseAdmin) {
+      const { data: adminData, error: adminError } = await supabaseAdmin.auth.admin.createUser({
+        email: normalizedEmail,
+        password: registration.password,
+        email_confirm: true,
+        user_metadata: metadata,
+      });
+
+      if (adminError) {
+        return NextResponse.json({ error: adminError.message }, { status: 400 });
+      }
+      createdUserId = adminData.user?.id || null;
+    } else {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+  } else {
+    createdUserId = data.user?.id || null;
+    confirmationEmailSent = Boolean(data.user && !data.session);
+    if (data.session) {
+      createdSession = {
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+      };
+    }
   }
-  if (!data.user) {
+
+  if (!createdUserId) {
     console.error('Supabase signup returned no user for an accepted registration.');
     return NextResponse.json({ error: 'Registration could not be completed.' }, { status: 502 });
   }
@@ -201,7 +251,7 @@ export async function POST(request: NextRequest) {
     try {
       await (supabaseAdmin as any).from('profiles').upsert(
         {
-          id: data.user.id,
+          id: createdUserId,
           full_name: registration.full_name,
           phone: fullPhone,
           role: 'seller',
@@ -212,7 +262,7 @@ export async function POST(request: NextRequest) {
       const { data: existingSeller } = await supabaseAdmin
         .from('sellers')
         .select('id')
-        .eq('owner_id', data.user.id)
+        .eq('owner_id', createdUserId)
         .maybeSingle();
 
       let sellerId = existingSeller?.id || '';
@@ -222,7 +272,7 @@ export async function POST(request: NextRequest) {
             .toLowerCase()
             .replace(/[^a-z0-9]+/g, '-')
             .replace(/(^-|-$)/g, '') || 'seller';
-        const slug = `${slugBase}-${data.user.id.slice(0, 8)}`;
+        const slug = `${slugBase}-${createdUserId.slice(0, 8)}`;
         const fullAddress = [registration.store_address, location.city, location.governorate]
           .filter(Boolean)
           .join(' — ');
@@ -230,7 +280,7 @@ export async function POST(request: NextRequest) {
         const { data: insertedSeller, error: sellerInsertError } = await supabaseAdmin
           .from('sellers')
           .insert({
-            owner_id: data.user.id,
+            owner_id: createdUserId,
             slug,
             name_en: registration.store_name,
             name_ku: registration.store_name,
@@ -267,15 +317,23 @@ export async function POST(request: NextRequest) {
               title_en: 'New Seller Store Application',
               title_ku: 'داواکاری نوێی فرۆشگا',
               title_ar: 'طلب متجر جديد',
-              message_en: `${registration.store_name} (${registration.email.trim()}) applied to open a store.`,
-              message_ku: `فرۆشگای ${registration.store_name} (${registration.email.trim()}) داواکاری کردنەوەی فرۆشگای نارد.`,
-              message_ar: `تقدم متجر ${registration.store_name} (${registration.email.trim()}) بطلب فتح متجر.`,
+              message_en: `${registration.store_name} (${normalizedEmail}) applied to open a store.`,
+              message_ku: `فرۆشگای ${registration.store_name} (${normalizedEmail}) داواکاری کردنەوەی فرۆشگای نارد.`,
+              message_ar: `تقدم متجر ${registration.store_name} (${normalizedEmail}) بطلب فتح متجر.`,
               type: 'general',
-              reference_id: sellerId || data.user!.id,
+              reference_id: sellerId || createdUserId!,
             })
           )
         );
       }
+      // Send a free confirmation/application-received email if SMTP/Resend is configured
+      await sendSellerStatusEmail({
+        to: normalizedEmail,
+        storeName: registration.store_name,
+        ownerName: registration.full_name,
+        status: 'pending',
+        dashboardUrl: `${request.nextUrl.origin}/ku/seller/dashboard`,
+      });
     } catch (ensureErr) {
       console.warn('Post-signup seller/notification sync warning:', ensureErr);
     }
@@ -284,12 +342,8 @@ export async function POST(request: NextRequest) {
   return NextResponse.json(
     {
       role: registration.role,
-      session: data.session
-        ? {
-            access_token: data.session.access_token,
-            refresh_token: data.session.refresh_token,
-          }
-        : null,
+      confirmationEmailSent,
+      session: createdSession,
     },
     { status: 201, headers: { 'Cache-Control': 'no-store' } }
   );
