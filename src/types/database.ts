@@ -255,6 +255,17 @@ export interface Database {
           image_url: string | null;
           original_price?: number | null;
           status: string;
+          publication_status:
+            | 'draft'
+            | 'pending_review'
+            | 'approved'
+            | 'published'
+            | 'rejected'
+            | 'suspended'
+            | 'archived';
+          moderation_note: string | null;
+          moderated_by: string | null;
+          moderated_at: string | null;
           is_demo: boolean;
           view_count: number;
           search_text: string | null;
@@ -403,8 +414,73 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['ai_image_analyses']['Row']>;
         Relationships: [];
       };
+      ai_prompt_quotas: {
+        Row: {
+          id: string;
+          user_id: string;
+          used_count: number;
+          quota_limit: number;
+          reset_at: string | null;
+          version: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['ai_prompt_quotas']['Row']> & {
+          user_id: string;
+        };
+        Update: Partial<Database['public']['Tables']['ai_prompt_quotas']['Row']>;
+        Relationships: [];
+      };
+      ai_prompt_logs: {
+        Row: {
+          id: string;
+          user_id: string | null;
+          feature: string;
+          original_prompt: string | null;
+          detected_language: string | null;
+          model_id: string | null;
+          status: string;
+          processing_ms: number | null;
+          structured_intent: Json | null;
+          error_message: string | null;
+          training_consent: boolean;
+          consent_version: string | null;
+          consent_given_at: string | null;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['ai_prompt_logs']['Row']> & {
+          feature: string;
+        };
+        Update: Partial<Database['public']['Tables']['ai_prompt_logs']['Row']>;
+        Relationships: [];
+      };
+      product_moderation_log: {
+        Row: {
+          id: string;
+          product_id: string;
+          admin_id: string | null;
+          previous_status: string | null;
+          new_status: string;
+          note: string | null;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['product_moderation_log']['Row']> & {
+          product_id: string;
+          new_status: string;
+        };
+        Update: Partial<Database['public']['Tables']['product_moderation_log']['Row']>;
+        Relationships: [];
+      };
     };
     Functions: {
+      get_ai_quota: {
+        Args: { p_user_id: string };
+        Returns: Array<{ used_count: number; quota_limit: number; remaining: number }>;
+      };
+      increment_ai_quota: {
+        Args: { p_user_id: string };
+        Returns: Array<{ used_count: number; quota_limit: number; allowed: boolean }>;
+      };
       search_products: {
         Args: {
           p_query?: string;

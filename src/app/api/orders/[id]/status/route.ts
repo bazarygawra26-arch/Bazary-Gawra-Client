@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { updateOrderStatus } from '@/server/db/repositories/orders';
-import { getAuthorizedSeller } from '@/server/auth/authorization';
+import { getOrderById, updateOrderStatus } from '@/server/db/repositories/orders';
+import { authorizeSellerRequest } from '@/server/auth/authorization';
 import { OrderStatus } from '@/types/domain';
 
 const VALID_STATUSES: OrderStatus[] = [
@@ -26,7 +26,7 @@ export async function PATCH(
     }
 
     const body = await request.json();
-    const { status, cancellationReason, rejectionReason } = body;
+    const { status, rejectionReason } = body;
 
     if (!status || !VALID_STATUSES.includes(status)) {
       return NextResponse.json(
@@ -35,27 +35,32 @@ export async function PATCH(
       );
     }
 
-    // Attempt to verify seller or buyer
-    // If authorization header is present, check seller permissions
-    const authHeader = request.headers.get('authorization');
-    let sellerId: string | undefined;
-
-    if (authHeader) {
-      const sellerAuth = await getAuthorizedSeller(request);
-      if (sellerAuth.ok) {
-        sellerId = sellerAuth.seller.id;
-      }
+    const authorization = await authorizeSellerRequest(request, undefined, { requireActive: true });
+    if (!authorization.ok) {
+      return NextResponse.json(
+        { error: authorization.message },
+        { status: authorization.status }
+      );
     }
 
-    const updated = await updateOrderStatus({
-      orderId: id,
-      newStatus: status as OrderStatus,
-      sellerId,
-      cancellationReason,
-      rejectionReason,
-    });
+    const order = await getOrderById(id);
+    if (!order) {
+      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+    }
+    if (order.seller_id !== authorization.sellerId) {
+      return NextResponse.json({ error: 'You do not own this order.' }, { status: 403 });
+    }
 
-    return NextResponse.json({ success: true, order: updated });
+    const result = await updateOrderStatus(id, status as OrderStatus, {
+      rejection_reason: rejectionReason,
+    });
+    if (!result.success) {
+      return NextResponse.json({ error: result.error || 'Failed to update order status.' }, {
+        status: result.error === 'Order not found' ? 404 : 400,
+      });
+    }
+
+    return NextResponse.json({ success: true, order: result.order });
   } catch (error: any) {
     console.error('Failed to update order status:', error);
     return NextResponse.json(

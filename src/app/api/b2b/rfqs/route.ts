@@ -50,9 +50,8 @@ export async function POST(request: NextRequest) {
       quantity: Math.max(1, Number(quantity) || 1),
       unit_measure: unitMeasure || 'pcs',
       specifications: specifications || '',
-      governorate,
-      city,
-      delivery_location: deliveryLocation,
+      delivery_location:
+        deliveryLocation || [city, governorate].filter(Boolean).join(', ') || 'Iraq',
       required_delivery_date: requiredDeliveryDate,
       target_price_iqd: targetPriceIqd ? Number(targetPriceIqd) : undefined,
       notes,

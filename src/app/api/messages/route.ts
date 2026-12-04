@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { action, conversationId, senderId, senderRole, content, participant1Id, participant2Id, subject, referenceType, referenceId } = body;
+    const { action, conversationId, senderId, content, participant1Id, participant2Id, subject, referenceType, referenceId } = body;
 
     if (action === 'start') {
       if (!participant1Id || !participant2Id) {
@@ -49,14 +49,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Default: send message
-    if (!conversationId || !senderId || !senderRole || !content) {
+    if (!conversationId || !senderId || !content) {
       return NextResponse.json(
-        { error: 'conversationId, senderId, senderRole, and content are required' },
+        { error: 'conversationId, senderId, and content are required' },
         { status: 400 }
       );
     }
 
-    const message = await sendMessage(conversationId, senderId, senderRole, content);
+    const message = await sendMessage(conversationId, senderId, content);
     return NextResponse.json({ success: true, message }, { status: 201 });
   } catch (error: any) {
     console.error('Failed to handle messaging request:', error);

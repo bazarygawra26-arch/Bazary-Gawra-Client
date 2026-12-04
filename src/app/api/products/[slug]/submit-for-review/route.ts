@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { submitProductForReview } from '@/features/products/data/productModerationService';
-import { getAuthorizedSeller } from '@/server/auth/authorization';
+import { authorizeSellerRequest } from '@/server/auth/authorization';
 
 /** POST /api/products/[slug]/submit-for-review — seller submits a product for admin moderation */
 export async function POST(
@@ -10,9 +10,12 @@ export async function POST(
   try {
     const { slug } = await params;
 
-    const authResult = await getAuthorizedSeller(request);
+    const authResult = await authorizeSellerRequest(request);
     if (!authResult.ok) {
-      return NextResponse.json({ error: authResult.error || 'Unauthorized.' }, { status: 401 });
+      return NextResponse.json(
+        { error: authResult.message },
+        { status: authResult.status }
+      );
     }
 
     // Look up product by slug to get its ID
@@ -29,7 +32,7 @@ export async function POST(
       return NextResponse.json({ error: 'Product not found.' }, { status: 404 });
     }
 
-    await submitProductForReview(product.id, authResult.seller.id);
+    await submitProductForReview(product.id, authResult.sellerId);
 
     return NextResponse.json({ success: true, message: 'Product submitted for review.' });
   } catch (error: any) {

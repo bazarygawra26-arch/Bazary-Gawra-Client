@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
         .from('ai_prompt_logs')
         .select('feature')
         .then(async ({ data }) => {
-          if (!data) return { data: [] };
+          if (!data) return { data: [] as Array<{ feature: string; count: number }> };
           const counts: Record<string, number> = {};
           for (const row of data) counts[row.feature] = (counts[row.feature] || 0) + 1;
           return { data: Object.entries(counts).map(([feature, count]) => ({ feature, count })) };
@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
         .from('ai_prompt_logs')
         .select('detected_language')
         .then(async ({ data }) => {
-          if (!data) return { data: [] };
+          if (!data) return { data: [] as Array<{ language: string; count: number }> };
           const counts: Record<string, number> = {};
           for (const row of data) {
             const l = row.detected_language || 'unknown';

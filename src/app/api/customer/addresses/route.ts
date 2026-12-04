@@ -24,7 +24,16 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { customerId, title, governorate, city, addressLine, phone, isDefault } = body;
+    const {
+      customerId,
+      title,
+      recipientName,
+      governorate,
+      city,
+      addressLine,
+      phone,
+      isDefault,
+    } = body;
 
     if (!customerId || !title || !governorate || !city || !addressLine || !phone) {
       return NextResponse.json(
@@ -33,14 +42,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const address = await addCustomerAddress({
-      customerId,
-      title,
-      governorate,
-      city,
-      addressLine,
+    const address = await addCustomerAddress(customerId, {
+      label: title,
+      recipient_name: recipientName || title,
       phone,
-      isDefault: Boolean(isDefault),
+      country: 'Iraq',
+      city,
+      district: governorate,
+      street_address: addressLine,
+      is_default: Boolean(isDefault),
     });
 
     return NextResponse.json({ success: true, address }, { status: 201 });
@@ -60,7 +70,7 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'addressId and customerId are required' }, { status: 400 });
     }
 
-    await deleteCustomerAddress(addressId, customerId);
+    await deleteCustomerAddress(customerId, addressId);
     return NextResponse.json({ success: true, message: 'Address removed' });
   } catch (error: any) {
     console.error('Failed to delete address:', error);

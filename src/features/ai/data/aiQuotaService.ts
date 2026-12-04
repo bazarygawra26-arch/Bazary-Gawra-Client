@@ -1,6 +1,7 @@
 import 'server-only';
 import { supabaseAdmin } from '../../../server/db/supabaseAdmin';
 import type { AIQuotaState, AIQuotaCheckResult, AIPromptLog, AIFeature, SupportedLanguage } from '../domain/types';
+import type { Json } from '../../../types/database';
 import { QUOTA_MESSAGES } from '../domain/types';
 
 /** Default configurable quota limit — change here to update globally */
@@ -84,7 +85,7 @@ export async function logAIPrompt(data: {
   modelId?: string;
   status: AIPromptLog['status'];
   processingMs?: number;
-  structuredIntent?: Record<string, unknown>;
+  structuredIntent?: Json;
   errorMessage?: string;
 }): Promise<string | null> {
   if (!supabaseAdmin) return null;
