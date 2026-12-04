@@ -65,7 +65,7 @@ export async function PATCH(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { type, targetId, action, reason, locale } = body;
+    const { type, targetId, action, reason } = body;
 
     if (!type || !targetId || !action) {
       return NextResponse.json(
@@ -74,21 +74,13 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const origin = request.nextUrl.origin;
-    const langPrefix = locale === 'ar' || locale === 'en' ? locale : 'ku';
-    const dashboardUrl = `${origin}/${langPrefix}/seller/dashboard`;
-
     if (type === 'seller') {
       switch (action) {
         case 'approve': {
-          const decision = await approveSellerApplication(targetId, authorization.id, dashboardUrl);
+          const decision = await approveSellerApplication(targetId, authorization.id);
           return NextResponse.json({
             success: true,
-            message: decision.emailSent
-              ? `Seller approved and email sent to ${decision.email}.`
-              : decision.email
-                ? `Seller approved (they can now post). Email to ${decision.email} was not sent: ${decision.emailError || 'email provider not configured'}.`
-                : 'Seller approved and can now post products.',
+            message: 'Seller approved. They can now sign in and post products.',
             ...decision,
           });
         }
@@ -99,9 +91,7 @@ export async function PATCH(request: NextRequest) {
           const decision = await rejectSellerApplication(targetId, authorization.id, reason);
           return NextResponse.json({
             success: true,
-            message: decision.emailSent
-              ? `Seller rejected and notified at ${decision.email}.`
-              : 'Seller rejected.',
+            message: 'Seller rejected.',
             ...decision,
           });
         }

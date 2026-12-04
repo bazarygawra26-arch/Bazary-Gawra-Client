@@ -185,11 +185,11 @@ export async function POST(request: NextRequest) {
   const normalizedEmail = registration.email.trim();
 
   // Create account directly via Admin API without sending any signup confirmation email.
-  // Seller accounts remain unconfirmed (login disabled) until approved in the Admin Panel.
+  // Seller login is gated by sellers.verification_status === 'verified' && sellers.is_active in /api/auth/login.
   const { data: adminData, error: adminError } = await supabaseAdmin.auth.admin.createUser({
     email: normalizedEmail,
     password: registration.password,
-    email_confirm: registration.role !== 'seller',
+    email_confirm: true,
     user_metadata: metadata,
   });
 

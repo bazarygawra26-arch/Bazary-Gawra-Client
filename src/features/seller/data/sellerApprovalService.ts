@@ -1,7 +1,6 @@
 import 'server-only';
 import { supabaseAdmin } from '../../../server/db/supabaseAdmin';
 import { createNotification } from '../../../server/db/repositories/notifications';
-import { sendSellerStatusEmail } from '../../../server/email/sendSellerStatusEmail';
 import type {
   SellerApprovalStatus,
   SellerApplicationRecord,
@@ -106,8 +105,7 @@ export async function getPendingSellerApplications(
 
 export async function approveSellerApplication(
   sellerId: string,
-  adminId: string,
-  dashboardUrl: string = 'https://bazarygawra.com/ku/seller/dashboard'
+  adminId: string
 ): Promise<SellerDecisionResult> {
   if (!supabaseAdmin) throw new Error('Database is not configured.');
 
@@ -186,26 +184,9 @@ export async function approveSellerApplication(
   }
 
   const applicant = await getApplicantInfo(seller.owner_id);
-  if (!applicant.email) {
-    return {
-      email: null,
-      emailSent: false,
-      emailError: 'Applicant email was not found on the auth account.',
-    };
-  }
-
-  const emailResult = await sendSellerStatusEmail({
-    to: applicant.email,
-    storeName: seller.name_ku || seller.name_en || 'Your Store',
-    ownerName: applicant.fullName,
-    status: 'approved',
-    dashboardUrl,
-  });
-
   return {
     email: applicant.email,
-    emailSent: emailResult.sent,
-    emailError: emailResult.error,
+    emailSent: false,
   };
 }
 
@@ -270,23 +251,9 @@ export async function rejectSellerApplication(
   }
 
   const applicant = await getApplicantInfo(seller.owner_id);
-  if (!applicant.email) {
-    return { email: null, emailSent: false };
-  }
-
-  const emailResult = await sendSellerStatusEmail({
-    to: applicant.email,
-    storeName: seller.name_ku || seller.name_en || 'Your Store',
-    ownerName: applicant.fullName,
-    status: 'rejected',
-    reason,
-    dashboardUrl: '',
-  });
-
   return {
     email: applicant.email,
-    emailSent: emailResult.sent,
-    emailError: emailResult.error,
+    emailSent: false,
   };
 }
 
@@ -336,22 +303,8 @@ export async function suspendSellerApplication(
   }
 
   const applicant = await getApplicantInfo(seller.owner_id);
-  if (!applicant.email) {
-    return { email: null, emailSent: false };
-  }
-
-  const emailResult = await sendSellerStatusEmail({
-    to: applicant.email,
-    storeName: seller.name_ku || seller.name_en || 'Your Store',
-    ownerName: applicant.fullName,
-    status: 'suspended',
-    reason,
-    dashboardUrl: '',
-  });
-
   return {
     email: applicant.email,
-    emailSent: emailResult.sent,
-    emailError: emailResult.error,
+    emailSent: false,
   };
 }

@@ -160,6 +160,16 @@ export function AuthForm({ mode }: AuthFormProps) {
       : isAr
         ? 'حساب متجرك لا يزال بانتظار موافقة الإدارة. يمكنك تسجيل الدخول بعد القبول.'
         : 'Your store account is still waiting for admin approval. You can sign in once approved.',
+    rejectedLogin: isKu
+      ? 'داواکاری فرۆشگاکەت ڕەتکراوەتەوە.'
+      : isAr
+        ? 'تم رفض طلب متجرك.'
+        : 'Your store application was rejected.',
+    suspendedLogin: isKu
+      ? 'هەژماری فرۆشگاکەت ڕاگیراوە.'
+      : isAr
+        ? 'تم إيقاف حساب متجرك.'
+        : 'Your store account is suspended.',
   };
 
   const roleLabels: Record<AccountRole, string> = {
@@ -425,18 +435,29 @@ export function AuthForm({ mode }: AuthFormProps) {
         return;
       }
 
-      const { data, error } = await supabaseBrowserClient.auth.signInWithPassword({
-        email: normalizedEmail,
-        password,
+      const loginRes = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail, password }),
       });
+      const loginJson = await loginRes.json();
 
-      if (error) {
-        if ((error.message || '').toLowerCase().includes('email not confirmed')) {
+      if (!loginRes.ok) {
+        if (loginJson.errorCode === 'SELLER_PENDING') {
           throw new Error(copy.pendingApprovalLogin);
         }
-        throw error;
+        if (loginJson.errorCode === 'SELLER_REJECTED') {
+          throw new Error(copy.rejectedLogin);
+        }
+        if (loginJson.errorCode === 'SELLER_SUSPENDED') {
+          throw new Error(copy.suspendedLogin);
+        }
+        throw new Error(loginJson.error || 'Sign-in failed.');
       }
-      if (!data.user) throw new Error('Sign-in did not return a user.');
+
+      if (!loginJson.session) throw new Error('Sign-in did not return a session.');
+      const { error: sessionError } = await supabaseBrowserClient.auth.setSession(loginJson.session);
+      if (sessionError) throw sessionError;
       router.replace(localizePath(await getDashboardPath()));
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Authentication failed.');
