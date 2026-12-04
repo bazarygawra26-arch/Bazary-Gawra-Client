@@ -41,6 +41,6 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json(
     { ...details, ...location },
-    { headers: cacheHeaders }
+    { headers: { 'Cache-Control': 'private, no-store' } }
   );
 }
