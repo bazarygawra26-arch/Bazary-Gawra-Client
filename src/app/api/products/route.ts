@@ -140,10 +140,12 @@ export async function POST(req: NextRequest) {
   } catch (error: unknown) {
     console.error('API /api/products POST error:', error);
     const message = error instanceof Error ? error.message : 'Failed to create product.';
-    const isInvalidCategory = message === 'Selected category was not found.';
+    const isClientError =
+      message === 'Selected category was not found.' ||
+      message === 'Seller profile was not found.';
     return NextResponse.json(
-      { error: isInvalidCategory ? message : 'Failed to create product.' },
-      { status: isInvalidCategory ? 400 : 500 }
+      { error: isClientError ? message : message || 'Failed to create product.' },
+      { status: isClientError ? 400 : 500 }
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'server-only';
 import { supabaseAdmin } from '../supabaseAdmin';
 import { Product, PaginatedProductsResult } from '../../../types';
+import { Json } from '../../../types/database';
 import { localizeProduct } from '../../../lib/i18nData';
 
 function finiteNumberOrUndefined(value: unknown): number | undefined {
@@ -534,6 +535,30 @@ export async function createProduct(
     ? Number.parseInt(input.power.replace(/[^0-9]/g, ''), 10) || null
     : null;
 
+  const specsPayload: { [key: string]: Json | undefined } = {
+    images,
+    ...(originalPrice !== undefined ? { original_price: originalPrice } : {}),
+    ...(input.brand?.trim() ? { brand: input.brand.trim() } : {}),
+    ...(input.capacity?.trim() ? { capacity: input.capacity.trim() } : {}),
+    ...(input.power?.trim() ? { power: input.power.trim() } : {}),
+    ...(input.warranty?.trim() ? { warranty: input.warranty.trim() } : {}),
+    ...(input.delivery_info?.trim() ? { delivery_info: input.delivery_info.trim() } : {}),
+    ...(input.return_policy?.trim() ? { return_policy: input.return_policy.trim() } : {}),
+  };
+
+  const searchText = [
+    slug,
+    name,
+    input.name_ckb?.trim(),
+    input.name_ar?.trim(),
+    input.brand?.trim(),
+    input.capacity?.trim(),
+    description,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
   const { data: inserted, error: insertError } = await supabaseAdmin
     .from('products')
     .insert({
@@ -541,11 +566,11 @@ export async function createProduct(
       category_id: category.id,
       seller_id: seller.id,
       price,
-      original_price: originalPrice ?? null,
       currency: 'IQD',
       brand: input.brand?.trim() || null,
       capacity: input.capacity?.trim() || null,
       power_watts: powerWatts,
+      specs: specsPayload,
       warranty_applicable: Boolean(input.warranty?.trim()),
       warranty_details: input.warranty?.trim() || null,
       delivery_available: Boolean(input.delivery_info?.trim()),
@@ -554,6 +579,7 @@ export async function createProduct(
       image_url: input.image_url,
       status: options.publish ? 'active' : 'pending',
       is_demo: false,
+      search_text: searchText,
     })
     .select('id, created_at')
     .single();
