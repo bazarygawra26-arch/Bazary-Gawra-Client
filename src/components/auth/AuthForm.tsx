@@ -136,25 +136,30 @@ export function AuthForm({ mode }: AuthFormProps) {
     requiredFields: isKu ? 'تکایە هەموو خانە پێویستەکان پڕ بکەرەوە.' : isAr ? 'يرجى تعبئة جميع الحقول المطلوبة.' : 'Please complete all required fields.',
     chooseCategory: isKu ? 'بەشێکی دروست هەڵبژێرە.' : isAr ? 'اختر فئة صحيحة.' : 'Choose a valid category.',
     checkEmail: isKu
-      ? 'ئیمەیڵەکەت بپشکنە بۆ پشتڕاستکردنەوەی هەژمارەکەت.'
+      ? 'هەژمارەکەت بە سەرکەوتوویی دروستکرا! ئێستا دەتوانیت بچیتە ژوورەوە.'
       : isAr
-        ? 'تحقق من بريدك الإلكتروني لتأكيد حسابك.'
-        : 'Check your email to confirm your account.',
+        ? 'تم إنشاء حسابك بنجاح! يمكنك تسجيل الدخول الآن.'
+        : 'Your account has been created! You can now sign in.',
     sellerPending: isKu
-      ? 'داواکاری کردنەوەی فرۆشگاکەت بە سەرکەوتوویی نێردرا! تکایە ئیمەیڵەکەت بپشکنە؛ دوای پەسەندکردنی لەلایەن ئەدمینەوە نامەی ئاگادارکردنەوەت بۆ دێت بۆ ئەوەی بتوانیت کاڵا بڵاوبکەیتەوە.'
+      ? 'داواکاری کردنەوەی فرۆشگاکەت بە سەرکەوتوویی نێردرا! دوای پەسەندکردنی لەلایەن ئەدمینەوە دەتوانیت بەم هەژمارە بچیتە ژوورەوە و کاڵا بڵاوبکەیتەوە.'
       : isAr
-        ? 'تم إرسال طلب فتح متجرك بنجاح! يرجى التحقق من بريدك الإلكتروني؛ سيتم إشعارك عبر البريد الإلكتروني فور موافقة الإدارة لتتمكن من نشر المنتجات.'
-        : 'Your store application has been submitted! Please check your email—once the admin approves your store, you will receive an email confirmation and can start posting products.',
+        ? 'تم إرسال طلب فتح متجرك بنجاح! بعد موافقة الإدارة يمكنك تسجيل الدخول بهذا الحساب ونشر المنتجات.'
+        : 'Your store application has been submitted! Once the admin accepts your store, you can sign in with this account and post products.',
     supplierPending: isKu
-      ? 'هەژمارەکەت دوای پشتڕاستکردنەوەی ئیمەیڵ چاوەڕێی پێداچوونەوەی داواکاری دابینکەر دەبێت.'
+      ? 'هەژمارەکەت دروستکرا و چاوەڕێی پێداچوونەوەی داواکاری دابینکەرە.'
       : isAr
-        ? 'بعد تأكيد البريد الإلكتروني، سيبقى طلب المورد قيد المراجعة.'
-        : 'After email confirmation, your supplier application will await review.',
+        ? 'تم إنشاء حسابك وطلب المورد قيد المراجعة.'
+        : 'Your account is created and your supplier application is awaiting review.',
     buyerCreated: isKu
-      ? 'پاش پشتڕاستکردنەوەی ئیمەیڵ دەتوانیت بازاڕی بازرگانی بەکاربهێنیت.'
+      ? 'هەژمارەکەت دروستکرا! ئێستا دەتوانیت بچیتە ژوورەوە و بازاڕی بازرگانی بەکاربهێنیت.'
       : isAr
-        ? 'بعد تأكيد البريد الإلكتروني، يمكنك استخدام سوق الأعمال.'
-        : 'After email confirmation, you can access the B2B marketplace.',
+        ? 'تم إنشاء حسابك! يمكنك تسجيل الدخول الآن واستخدام سوق الأعمال.'
+        : 'Your account is created! You can now sign in and access the B2B marketplace.',
+    pendingApprovalLogin: isKu
+      ? 'هەژماری فرۆشگاکەت هێشتا چاوەڕێی پەسەندکردنی ئەدمینە. دوای پەسەندکردن دەتوانیت بچیتە ژوورەوە.'
+      : isAr
+        ? 'حساب متجرك لا يزال بانتظار موافقة الإدارة. يمكنك تسجيل الدخول بعد القبول.'
+        : 'Your store account is still waiting for admin approval. You can sign in once approved.',
   };
 
   const roleLabels: Record<AccountRole, string> = {
@@ -425,7 +430,12 @@ export function AuthForm({ mode }: AuthFormProps) {
         password,
       });
 
-      if (error) throw error;
+      if (error) {
+        if ((error.message || '').toLowerCase().includes('email not confirmed')) {
+          throw new Error(copy.pendingApprovalLogin);
+        }
+        throw error;
+      }
       if (!data.user) throw new Error('Sign-in did not return a user.');
       router.replace(localizePath(await getDashboardPath()));
     } catch (error) {

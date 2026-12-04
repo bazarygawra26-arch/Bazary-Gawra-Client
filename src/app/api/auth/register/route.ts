@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
 import { z } from 'zod';
-import { env } from '../../../../config/env';
 import { validateLocation } from '../../../../server/locations';
 import { supabaseAdmin } from '../../../../server/db/supabaseAdmin';
 import { createNotification } from '../../../../server/db/repositories/notifications';
-import { sendSellerStatusEmail } from '../../../../server/email/sendSellerStatusEmail';
-import { Database } from '../../../../types/database';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -181,65 +177,40 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) {
+  if (!supabaseAdmin) {
     return NextResponse.json({ error: 'Registration is temporarily unavailable.' }, { status: 503 });
   }
 
-  const authClient = createClient<Database>(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
   const metadata = getRegistrationMetadata(registration, location, fullPhone, categorySlugs);
   const normalizedEmail = registration.email.trim();
 
-  let createdUserId: string | null = null;
-  let createdSession: { access_token: string; refresh_token: string } | null = null;
-  let confirmationEmailSent = false;
-
-  const { data, error } = await authClient.auth.signUp({
+  // Create account directly via Admin API without sending any signup confirmation email.
+  // Seller accounts remain unconfirmed (login disabled) until approved in the Admin Panel.
+  const { data: adminData, error: adminError } = await supabaseAdmin.auth.admin.createUser({
     email: normalizedEmail,
     password: registration.password,
-    options: {
-      data: metadata,
-    },
+    email_confirm: registration.role !== 'seller',
+    user_metadata: metadata,
   });
 
-  if (error) {
-    const errMsg = (error.message || '').toLowerCase();
-    const errCode = ((error as { code?: string }).code || '').toLowerCase();
-    const isEmailDeliveryOrRateLimit =
-      errCode === 'over_email_send_rate_limit' ||
-      errMsg.includes('rate limit') ||
-      errMsg.includes('confirmation email') ||
-      errMsg.includes('sending email') ||
-      errMsg.includes('smtp');
-
-    // Free-tier Supabase Auth only allows 2 confirmation emails/hour.
-    // Fall back to admin.createUser so seller/user registration never fails because of SMTP limits.
-    if (isEmailDeliveryOrRateLimit && supabaseAdmin) {
-      const { data: adminData, error: adminError } = await supabaseAdmin.auth.admin.createUser({
-        email: normalizedEmail,
-        password: registration.password,
-        email_confirm: true,
-        user_metadata: metadata,
-      });
-
-      if (adminError) {
-        return NextResponse.json({ error: adminError.message }, { status: 400 });
-      }
-      createdUserId = adminData.user?.id || null;
-    } else {
-      return NextResponse.json({ error: error.message }, { status: 400 });
-    }
-  } else {
-    createdUserId = data.user?.id || null;
-    confirmationEmailSent = Boolean(data.user && !data.session);
-    if (data.session) {
-      createdSession = {
-        access_token: data.session.access_token,
-        refresh_token: data.session.refresh_token,
-      };
-    }
+  if (adminError) {
+    const msg = adminError.message || 'Registration failed.';
+    const isDuplicate =
+      msg.toLowerCase().includes('already') ||
+      msg.toLowerCase().includes('registered') ||
+      msg.toLowerCase().includes('exists');
+    return NextResponse.json(
+      {
+        error: isDuplicate
+          ? 'This email is already registered. Please sign in or use a different email address.'
+          : msg,
+      },
+      { status: isDuplicate ? 409 : 400 }
+    );
   }
+
+  const createdUserId = adminData.user?.id || null;
+  const createdSession: { access_token: string; refresh_token: string } | null = null;
 
   if (!createdUserId) {
     console.error('Supabase signup returned no user for an accepted registration.');
@@ -248,61 +219,81 @@ export async function POST(request: NextRequest) {
 
   // Ensure profile and seller application exist in the live database even if DB triggers lag
   if (supabaseAdmin && registration.role === 'seller') {
-    try {
-      await (supabaseAdmin as any).from('profiles').upsert(
-        {
-          id: createdUserId,
-          full_name: registration.full_name,
-          phone: fullPhone,
-          role: 'seller',
-        },
-        { onConflict: 'id' }
+    const { error: profileUpsertError } = await (supabaseAdmin as any).from('profiles').upsert(
+      {
+        id: createdUserId,
+        full_name: registration.full_name,
+        phone: fullPhone,
+        role: 'seller',
+      },
+      { onConflict: 'id' }
+    );
+    if (profileUpsertError) {
+      console.error('Failed to upsert seller profile row:', profileUpsertError);
+      return NextResponse.json(
+        { error: `Failed to save seller profile: ${profileUpsertError.message}` },
+        { status: 500 }
       );
+    }
 
-      const { data: existingSeller } = await supabaseAdmin
+    const { data: existingSeller, error: existingSellerError } = await supabaseAdmin
+      .from('sellers')
+      .select('id')
+      .eq('owner_id', createdUserId)
+      .maybeSingle();
+
+    if (existingSellerError) {
+      console.error('Failed to verify existing seller row:', existingSellerError);
+      return NextResponse.json(
+        { error: `Failed to verify seller application: ${existingSellerError.message}` },
+        { status: 500 }
+      );
+    }
+
+    let sellerId = existingSeller?.id || '';
+    if (!existingSeller) {
+      const slugBase =
+        registration.store_name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/(^-|-$)/g, '') || 'seller';
+      const slug = `${slugBase}-${createdUserId.slice(0, 8)}`;
+      const fullAddress = [registration.store_address, location.city, location.governorate]
+        .filter(Boolean)
+        .join(' — ');
+
+      const { data: insertedSeller, error: sellerInsertError } = await supabaseAdmin
         .from('sellers')
+        .insert({
+          owner_id: createdUserId,
+          slug,
+          name_en: registration.store_name,
+          name_ku: registration.store_name,
+          name_ar: registration.store_name,
+          description_en: registration.store_description,
+          address: fullAddress,
+          phone: fullPhone,
+          whatsapp: fullPhone,
+          verification_status: 'pending',
+          is_active: false,
+          is_demo: false,
+        })
         .select('id')
-        .eq('owner_id', createdUserId)
         .maybeSingle();
 
-      let sellerId = existingSeller?.id || '';
-      if (!existingSeller) {
-        const slugBase =
-          registration.store_name
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/(^-|-$)/g, '') || 'seller';
-        const slug = `${slugBase}-${createdUserId.slice(0, 8)}`;
-        const fullAddress = [registration.store_address, location.city, location.governorate]
-          .filter(Boolean)
-          .join(' — ');
-
-        const { data: insertedSeller, error: sellerInsertError } = await supabaseAdmin
-          .from('sellers')
-          .insert({
-            owner_id: createdUserId,
-            slug,
-            name_en: registration.store_name,
-            name_ku: registration.store_name,
-            name_ar: registration.store_name,
-            description_en: registration.store_description,
-            address: fullAddress,
-            phone: fullPhone,
-            whatsapp: fullPhone,
-            verification_status: 'pending',
-            is_active: false,
-            is_demo: false,
-          })
-          .select('id')
-          .maybeSingle();
-
-        if (sellerInsertError) {
-          console.error('Failed to ensure seller application row:', sellerInsertError);
-        } else if (insertedSeller?.id) {
-          sellerId = insertedSeller.id;
-        }
+      if (sellerInsertError) {
+        console.error('Failed to ensure seller application row:', sellerInsertError);
+        return NextResponse.json(
+          { error: `Failed to save store application: ${sellerInsertError.message}` },
+          { status: 500 }
+        );
       }
+      if (insertedSeller?.id) {
+        sellerId = insertedSeller.id;
+      }
+    }
 
+    try {
       // Notify all admins / super_admins about the new pending seller application
       const { data: admins } = await (supabaseAdmin as any)
         .from('profiles')
@@ -326,14 +317,6 @@ export async function POST(request: NextRequest) {
           )
         );
       }
-      // Send a free confirmation/application-received email if SMTP/Resend is configured
-      await sendSellerStatusEmail({
-        to: normalizedEmail,
-        storeName: registration.store_name,
-        ownerName: registration.full_name,
-        status: 'pending',
-        dashboardUrl: `${request.nextUrl.origin}/ku/seller/dashboard`,
-      });
     } catch (ensureErr) {
       console.warn('Post-signup seller/notification sync warning:', ensureErr);
     }
@@ -342,7 +325,6 @@ export async function POST(request: NextRequest) {
   return NextResponse.json(
     {
       role: registration.role,
-      confirmationEmailSent,
       session: createdSession,
     },
     { status: 201, headers: { 'Cache-Control': 'no-store' } }
