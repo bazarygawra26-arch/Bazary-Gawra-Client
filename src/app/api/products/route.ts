@@ -14,8 +14,14 @@ const createProductSchema = z
     name_ckb: z.string().trim().max(160).optional(),
     name_ar: z.string().trim().max(160).optional(),
     category: z.string().trim().min(1).max(100),
-    price: z.coerce.number().finite().positive(),
-    original_price: z.coerce.number().finite().positive().optional(),
+    price: z.coerce
+      .number()
+      .finite()
+      .positive('Product price must be greater than 0.'),
+    original_price: z.preprocess(
+      (val) => (val === '' || val === null || val === undefined || Number(val) === 0 ? undefined : val),
+      z.coerce.number().finite().positive('Original price must be greater than 0.').optional()
+    ),
     image_url: z.url(),
     images: z.array(z.url()).max(5).optional(),
     seller_id: z.string().optional(),

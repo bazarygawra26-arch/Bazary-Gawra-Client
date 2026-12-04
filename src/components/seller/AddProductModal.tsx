@@ -268,11 +268,13 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
     e.preventDefault();
     setErrorMessage('');
 
-    if (!name.trim() || !price || isNaN(Number(price))) {
+    if (!name.trim() || !price || isNaN(Number(price)) || Number(price) <= 0) {
       setErrorMessage(
         isKu
-          ? 'تکایە ناوی بەرهەم و نرخ بە دروستی بنووسە'
-          : 'Please enter a valid product name and price'
+          ? 'تکایە ناوی بەرهەم و نرخێکی دروست (زیاتر لە ٠) بنووسە'
+          : language === 'ar'
+            ? 'يرجى إدخال اسم المنتج وسعر صالح أكبر من 0'
+            : 'Please enter a valid product name and a price greater than 0'
       );
       return;
     }
@@ -303,7 +305,10 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
           name_ar: name.trim(),
           category: category || (categories[0]?.slug || 'general'),
           price: Number(price),
-          original_price: originalPrice && !isNaN(Number(originalPrice)) ? Number(originalPrice) : undefined,
+          original_price:
+            originalPrice && !isNaN(Number(originalPrice)) && Number(originalPrice) > 0
+              ? Number(originalPrice)
+              : undefined,
           image_url: primaryImage,
           images: allImages,
           location: location || sellerLocation,

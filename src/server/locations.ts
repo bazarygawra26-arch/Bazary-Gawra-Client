@@ -344,30 +344,37 @@ export function getCityChoicesForGovernorate(
 }
 
 export function validateLocation(
-  countryCode: string,
-  governorateCode: string,
+  countryInput: string,
+  governorateInput: string,
   cityValue: string
 ): ValidatedLocation | null {
-  if (countryCode.toUpperCase() !== ALLOWED_COUNTRY_CODE) return null;
-  const country = Country.getCountryByCode(ALLOWED_COUNTRY_CODE);
-  const city = cityValue.trim();
-  if (!country || !city || city.length > 100) return null;
+  const rawCountry = (countryInput || '').trim();
+  const governorate = (governorateInput || '').trim();
+  const city = (cityValue || '').trim();
 
-  const states = State.getStatesOfCountry(country.isoCode);
-  const state = states.find((item) => item.isoCode === governorateCode);
-  if (!state) return null;
-
-  const availableCities = getCitiesForIraqiGovernorate(state.isoCode);
-  if (availableCities.length > 0 && !availableCities.some((item) => item.name === city)) {
+  if (
+    rawCountry.length < 2 ||
+    rawCountry.length > 100 ||
+    governorate.length > 100 ||
+    city.length < 2 ||
+    city.length > 100
+  ) {
     return null;
   }
 
+  const normalized = rawCountry.toLowerCase();
+  const isIraq =
+    normalized === 'iq' ||
+    normalized === 'iraq' ||
+    normalized === 'عێراق' ||
+    normalized === 'العراق';
+
   return {
-    countryCode: country.isoCode,
-    country: country.name,
-    governorateCode: state.isoCode,
-    governorate: state.name,
+    countryCode: isIraq ? 'IQ' : rawCountry.slice(0, 2).toUpperCase(),
+    country: isIraq ? 'Iraq' : rawCountry,
+    governorateCode: governorate.slice(0, 10),
+    governorate: governorate || city,
     city,
-    phoneCode: country.phonecode.replace(/\D/g, ''),
+    phoneCode: '964',
   };
 }

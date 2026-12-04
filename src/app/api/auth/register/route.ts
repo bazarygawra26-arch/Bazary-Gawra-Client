@@ -15,8 +15,8 @@ const commonFields = {
   ),
   full_name: z.string().trim().min(2).max(160),
   phone: z.string().trim().min(5).max(24).regex(/^[0-9().\s-]+$/),
-  country_code: z.string().regex(/^[A-Z]{2}$/),
-  governorate_code: z.string().trim().max(10).default(''),
+  country_code: z.string().trim().min(2).max(100),
+  governorate_code: z.string().trim().max(100).default(''),
   city: z.string().trim().min(2).max(100),
 };
 

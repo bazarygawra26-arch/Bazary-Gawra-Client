@@ -85,10 +85,10 @@ export function AuthForm({ mode }: AuthFormProps) {
     countryPlaceholder: isKu ? 'وڵات هەڵبژێرە' : isAr ? 'اختر الدولة' : 'Choose a country',
     countrySearch: isKu ? 'گەڕان بۆ وڵات...' : isAr ? 'ابحث عن دولة...' : 'Search countries...',
     governorate: isKu ? 'پارێزگا' : isAr ? 'المحافظة' : 'Governorate',
-    governoratePlaceholder: isKu ? 'پارێزگا هەڵبژێرە' : isAr ? 'اختر المحافظة' : 'Choose a governorate',
+    governoratePlaceholder: isKu ? 'پارێزگا بنووسە' : isAr ? 'اكتب المحافظة' : 'Enter governorate',
     governorateSearch: isKu ? 'گەڕان بۆ پارێزگا...' : isAr ? 'ابحث عن محافظة...' : 'Search governorates...',
     city: isKu ? 'شار' : isAr ? 'المدينة' : 'City',
-    cityPlaceholder: isKu ? 'شار هەڵبژێرە یان بنووسە' : isAr ? 'اختر المدينة أو اكتبها' : 'Choose or enter a city',
+    cityPlaceholder: isKu ? 'ناوی شار بنووسە' : isAr ? 'اكتب اسم المدينة' : 'Enter city',
     citySearch: isKu ? 'گەڕان بۆ شار...' : isAr ? 'ابحث عن مدينة...' : 'Search cities...',
     noCities: isKu ? 'بۆ ئەم شوێنە لیستی شار بەردەست نییە؛ تکایە شارەکەت بنووسە.' : isAr ? 'لا تتوفر قائمة مدن لهذا الموقع؛ أدخل مدينتك.' : 'No city list is available for this location; enter your city.',
     loadingLocations: isKu ? 'شوێنەکان بار دەکرێن...' : isAr ? 'جارٍ تحميل المواقع...' : 'Loading locations...',
@@ -275,7 +275,9 @@ export function AuthForm({ mode }: AuthFormProps) {
   }
 
   function handleRoleSelection(nextRole: AccountRole) {
-    if (nextRole !== selectedRole) resetRoleSpecificFields();
+    if (nextRole !== selectedRole) {
+      resetRoleSpecificFields();
+    }
     setRole(nextRole);
     setErrorMessage('');
     setNotice('');
