@@ -1,18 +1,25 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
+import Link from 'next/link';
+import { getSupabaseAuthHeaders } from '../../../lib/supabase/authHeaders';
+import { useLanguage } from '../../../context/LanguageContext';
 
 type Lang = 'en' | 'ku' | 'ckb' | 'ar';
 type Tab = 'applications' | 'products' | 'ai_stats';
 
 interface SellerApplication {
   id: string;
+  userId: string;
+  applicantName?: string;
+  applicantEmail?: string;
   storeName: string;
   storeAddress: string;
+  storeDescription: string;
   phone: string;
   governorate: string;
   city: string;
-  approvalStatus: string;
+  approvalStatus: 'pending' | 'approved' | 'rejected' | 'suspended';
   submittedAt: string;
 }
 
@@ -35,96 +42,116 @@ interface AIStats {
   langBreakdown: { language: string; count: number }[];
 }
 
-export default function SuperAdminPanel({ lang = 'en' }: { lang?: Lang }) {
+export default function SuperAdminPanel({ lang }: { lang?: Lang }) {
+  const { language } = useLanguage();
+  const activeLang: Lang = lang || (language === 'ckb' ? 'ku' : language) || 'ku';
+  const locale = activeLang === 'ckb' ? 'ku' : activeLang;
+  const isKu = locale === 'ku';
+  const isAr = locale === 'ar';
+  const isRtl = isKu || isAr;
+
   const [tab, setTab] = useState<Tab>('applications');
+  const [showAllStores, setShowAllStores] = useState(false);
   const [applications, setApplications] = useState<SellerApplication[]>([]);
+  const [pendingCount, setPendingCount] = useState(0);
   const [pendingProducts, setPendingProducts] = useState<PendingProduct[]>([]);
   const [aiStats, setAiStats] = useState<AIStats | null>(null);
   const [loading, setLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [rejectionReason, setRejectionReason] = useState('');
   const [rejectingId, setRejectingId] = useState<string | null>(null);
 
-  const isRtl = lang === 'ku' || lang === 'ckb' || lang === 'ar';
-
-  const labels = {
-    en: {
-      title: 'Super Admin Panel',
-      applications: 'Applications',
-      products: 'Product Moderation',
-      aiStats: 'AI Stats',
-      approve: 'Approve',
-      reject: 'Reject',
-      suspend: 'Suspend',
-      noItems: 'No pending items.',
-      loading: 'Loading…',
-      reason: 'Rejection reason',
-      confirm: 'Confirm Rejection',
-      cancel: 'Cancel',
-      phone: 'Phone',
-      location: 'Location',
-      submitted: 'Submitted',
-      price: 'Price',
-      category: 'Category',
-      seller: 'Seller',
-      totalPrompts: 'Total Prompts',
-      success: 'Successful',
-      errors: 'Errors',
-      blocked: 'Quota Exceeded',
-    },
-    ku: {
-      title: 'پانێلی سوپەر ئەدمین',
-      applications: 'داواکاریەکان',
-      products: 'بەدواداچوونی بەرهەم',
-      aiStats: 'ئامارەکانی AI',
-      approve: 'ئەرێکردن',
-      reject: 'ڕەتکردنەوە',
-      suspend: 'ڕاگرتن',
-      noItems: 'هیچ داواکاریەکی چاوەڕوانیکراو نییە.',
-      loading: 'بارکردنی…',
-      reason: 'هۆکاری ڕەتکردنەوە',
-      confirm: 'پشتڕاستکردنەوەی ڕەتکردنەوە',
-      cancel: 'پاشگەزبوونەوە',
-      phone: 'ژمارە',
-      location: 'شوێن',
-      submitted: 'تۆماری',
-      price: 'نرخ',
-      category: 'جۆر',
-      seller: 'فرۆشیار',
-      totalPrompts: 'کۆی داواکاری',
-      success: 'سەرکەوتن',
-      errors: 'هەڵەکان',
-      blocked: 'سنووری تاقیکردن',
+  const t = {
+    title: isKu ? 'پانێلی ئەدمین' : isAr ? 'لوحة الإدارة' : 'Admin Panel',
+    subtitle: isKu
+      ? 'پێداچوونەوە و پەسەندکردنی داواکارییەکانی فرۆشگا و بەرهەمەکان'
+      : isAr
+        ? 'مراجعة واعتماد طلبات المتاجر والمنتجات'
+        : 'Review and approve store applications and product listings',
+    applications: isKu ? 'داواکاری فرۆشگاکان' : isAr ? 'طلبات المتاجر' : 'Store Applications',
+    products: isKu ? 'پێداچوونەوەی بەرهەم' : isAr ? 'مراجعة المنتجات' : 'Product Moderation',
+    aiStats: isKu ? 'ئامارەکانی AI' : isAr ? 'إحصائيات الذكاء الاصطناعي' : 'AI Stats',
+    pendingOnly: isKu ? 'چاوەڕوانەکان' : isAr ? 'قيد الانتظار' : 'Pending',
+    allStores: isKu ? 'هەموو فرۆشگاکان' : isAr ? 'جميع المتاجر' : 'All Stores',
+    approve: isKu ? 'پەسەندکردن' : isAr ? 'موافقة' : 'Approve',
+    reject: isKu ? 'ڕەتکردنەوە' : isAr ? 'رفض' : 'Reject',
+    suspend: isKu ? 'ڕاگرتن' : isAr ? 'إيقاف' : 'Suspend',
+    noItems: isKu ? 'هیچ داواکارییەکی چاوەڕوانکراو نییە.' : isAr ? 'لا توجد طلبات قيد الانتظار.' : 'No items found.',
+    loading: isKu ? 'بارکردن…' : isAr ? 'جارٍ التحميل…' : 'Loading…',
+    reason: isKu ? 'هۆکاری ڕەتکردنەوە' : isAr ? 'سبب الرفض' : 'Rejection reason',
+    confirm: isKu ? 'پشتڕاستکردنەوەی ڕەتکردنەوە' : isAr ? 'تأكيد الرفض' : 'Confirm Rejection',
+    cancel: isKu ? 'پاشگەزبوونەوە' : isAr ? 'إلغاء' : 'Cancel',
+    applicant: isKu ? 'داواکار' : isAr ? 'مقدم الطلب' : 'Applicant',
+    email: isKu ? 'ئیمەیڵ' : isAr ? 'البريد الإلكتروني' : 'Email',
+    phone: isKu ? 'ژمارە' : isAr ? 'الهاتف' : 'Phone',
+    location: isKu ? 'ناونیشان' : isAr ? 'العنوان' : 'Address',
+    submitted: isKu ? 'بەروار' : isAr ? 'تاريخ التقديم' : 'Submitted',
+    price: isKu ? 'نرخ' : isAr ? 'السعر' : 'Price',
+    category: isKu ? 'بەش' : isAr ? 'الفئة' : 'Category',
+    seller: isKu ? 'فرۆشیار' : isAr ? 'البائع' : 'Seller',
+    totalPrompts: isKu ? 'کۆی داواکاری' : isAr ? 'إجمالي الطلبات' : 'Total Prompts',
+    success: isKu ? 'سەرکەوتوو' : isAr ? 'ناجح' : 'Successful',
+    errors: isKu ? 'هەڵەکان' : isAr ? 'الأخطاء' : 'Errors',
+    blocked: isKu ? 'سنووری بەکارهێنان' : isAr ? 'تجاوز الحد' : 'Quota Exceeded',
+    signInLink: isKu ? 'چوونەژوورەوە وەک ئەدمین' : isAr ? 'تسجيل الدخول كمسؤول' : 'Sign in as Admin',
+    statusLabels: {
+      pending: isKu ? 'چاوەڕوان' : isAr ? 'قيد المراجعة' : 'Pending',
+      approved: isKu ? 'پەسەندکراو' : isAr ? 'معتمد' : 'Approved',
+      rejected: isKu ? 'ڕەتکراوە' : isAr ? 'مرفوض' : 'Rejected',
+      suspended: isKu ? 'ڕاگیراو' : isAr ? 'موقوف' : 'Suspended',
     },
   };
-
-  const t = labels[lang === 'en' ? 'en' : 'ku'];
 
   const fetchApplications = useCallback(async () => {
     setLoading(true);
     setErrorMsg('');
+    setAuthError('');
     try {
-      const res = await fetch('/api/admin/applications?type=seller');
+      const res = await fetch(
+        `/api/admin/applications?type=seller&all=${showAllStores ? 'true' : 'false'}`,
+        {
+          headers: await getSupabaseAuthHeaders(),
+          cache: 'no-store',
+        }
+      );
       const json = await res.json();
+      if (res.status === 401 || res.status === 403) {
+        setAuthError(json.error || 'Admin authorization required.');
+        setApplications([]);
+        return;
+      }
+      if (!res.ok) throw new Error(json.error || 'Failed to load applications.');
       setApplications(json.applications || []);
-    } catch {
-      setErrorMsg('Failed to load applications.');
+      setPendingCount(json.pendingCount ?? (json.applications || []).filter((a: SellerApplication) => a.approvalStatus === 'pending').length);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to load applications.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showAllStores]);
 
   const fetchPendingProducts = useCallback(async () => {
     setLoading(true);
     setErrorMsg('');
+    setAuthError('');
     try {
-      const res = await fetch('/api/admin/products/moderation');
+      const res = await fetch('/api/admin/products/moderation', {
+        headers: await getSupabaseAuthHeaders(),
+        cache: 'no-store',
+      });
       const json = await res.json();
+      if (res.status === 401 || res.status === 403) {
+        setAuthError(json.error || 'Admin authorization required.');
+        setPendingProducts([]);
+        return;
+      }
+      if (!res.ok) throw new Error(json.error || 'Failed to load pending products.');
       setPendingProducts(json.products || []);
-    } catch {
-      setErrorMsg('Failed to load pending products.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to load pending products.');
     } finally {
       setLoading(false);
     }
@@ -133,21 +160,31 @@ export default function SuperAdminPanel({ lang = 'en' }: { lang?: Lang }) {
   const fetchAiStats = useCallback(async () => {
     setLoading(true);
     setErrorMsg('');
+    setAuthError('');
     try {
-      const res = await fetch('/api/admin/ai/stats');
+      const res = await fetch('/api/admin/ai/stats', {
+        headers: await getSupabaseAuthHeaders(),
+        cache: 'no-store',
+      });
       const json = await res.json();
+      if (res.status === 401 || res.status === 403) {
+        setAuthError(json.error || 'Admin authorization required.');
+        setAiStats(null);
+        return;
+      }
+      if (!res.ok) throw new Error(json.error || 'Failed to load AI stats.');
       setAiStats(json.stats || null);
-    } catch {
-      setErrorMsg('Failed to load AI stats.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to load AI stats.');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (tab === 'applications') fetchApplications();
-    if (tab === 'products') fetchPendingProducts();
-    if (tab === 'ai_stats') fetchAiStats();
+    if (tab === 'applications') void fetchApplications();
+    if (tab === 'products') void fetchPendingProducts();
+    if (tab === 'ai_stats') void fetchAiStats();
   }, [tab, fetchApplications, fetchPendingProducts, fetchAiStats]);
 
   async function handleSellerAction(id: string, action: 'approve' | 'reject' | 'suspend', reason?: string) {
@@ -157,17 +194,21 @@ export default function SuperAdminPanel({ lang = 'en' }: { lang?: Lang }) {
     try {
       const res = await fetch('/api/admin/applications', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'seller', targetId: id, action, reason }),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(await getSupabaseAuthHeaders()),
+        },
+        body: JSON.stringify({ type: 'seller', targetId: id, action, reason, locale }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Action failed.');
       setSuccessMsg(json.message || 'Done.');
       setRejectingId(null);
       setRejectionReason('');
-      fetchApplications();
+      window.dispatchEvent(new Event('bazary-account-refresh'));
+      await fetchApplications();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(err?.message || 'Action failed.');
     } finally {
       setActionLoading(null);
     }
@@ -180,7 +221,10 @@ export default function SuperAdminPanel({ lang = 'en' }: { lang?: Lang }) {
     try {
       const res = await fetch('/api/admin/products/moderation', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(await getSupabaseAuthHeaders()),
+        },
         body: JSON.stringify({ productId: id, action, reason }),
       });
       const json = await res.json();
@@ -188,270 +232,362 @@ export default function SuperAdminPanel({ lang = 'en' }: { lang?: Lang }) {
       setSuccessMsg(json.message || 'Done.');
       setRejectingId(null);
       setRejectionReason('');
-      fetchPendingProducts();
+      await fetchPendingProducts();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(err?.message || 'Action failed.');
     } finally {
       setActionLoading(null);
     }
   }
 
   return (
-    <div className="min-h-screen bg-gray-50" dir={isRtl ? 'rtl' : 'ltr'}>
-      <div className="max-w-6xl mx-auto px-4 py-8">
-        {/* Header */}
-        <div className="flex items-center gap-3 mb-8">
-          <div className="w-10 h-10 rounded-lg bg-green-700 flex items-center justify-center text-white font-bold text-lg">
-            B
+    <div className="min-h-[70vh] bg-[#FAF9F6]" dir={isRtl ? 'rtl' : 'ltr'}>
+      <div className="mx-auto max-w-6xl px-4 py-8">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#657A52] text-lg font-black text-white">
+              BG
+            </div>
+            <div>
+              <h1 className="text-2xl font-black text-neutral-950">{t.title}</h1>
+              <p className="text-sm text-neutral-600">{t.subtitle}</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">{t.title}</h1>
-            <p className="text-sm text-gray-500">Bazary Gawra | بازاڕی گەورە</p>
-          </div>
+          {pendingCount > 0 && (
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#F4B942] bg-[#FFF8E8] px-4 py-1.5 text-xs font-bold text-[#8C5E00]">
+              {pendingCount} {t.pendingOnly}
+            </span>
+          )}
         </div>
 
-        {/* Success / Error */}
-        {successMsg && (
-          <div className="mb-4 px-4 py-3 bg-green-50 border border-green-200 text-green-800 rounded-lg text-sm">
-            ✅ {successMsg}
-          </div>
-        )}
-        {errorMsg && (
-          <div className="mb-4 px-4 py-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">
-            ❌ {errorMsg}
-          </div>
-        )}
-
-        {/* Tabs */}
-        <div className="flex gap-2 mb-6 border-b border-gray-200">
-          {(['applications', 'products', 'ai_stats'] as Tab[]).map((t_) => (
-            <button
-              key={t_}
-              onClick={() => setTab(t_)}
-              className={`px-4 py-2 text-sm font-medium rounded-t-lg transition-colors ${
-                tab === t_
-                  ? 'bg-green-700 text-white'
-                  : 'text-gray-600 hover:text-green-700 hover:bg-green-50'
-              }`}
+        {authError ? (
+          <div className="rounded-2xl border border-amber-200 bg-white p-8 text-center shadow-xs">
+            <p className="text-sm font-semibold text-amber-900">{authError}</p>
+            <Link
+              href={`/${locale}/login`}
+              className="mt-4 inline-flex min-h-10 items-center rounded-xl bg-[#F4B942] px-5 text-sm font-bold text-neutral-950 hover:bg-[#E2A732]"
             >
-              {t_ === 'applications' ? t.applications : t_ === 'products' ? t.products : t.aiStats}
-            </button>
-          ))}
-        </div>
-
-        {/* Loading */}
-        {loading && (
-          <div className="flex items-center gap-2 text-gray-500 py-8">
-            <div className="w-5 h-5 border-2 border-green-600 border-t-transparent rounded-full animate-spin" />
-            <span>{t.loading}</span>
+              {t.signInLink}
+            </Link>
           </div>
-        )}
-
-        {/* Applications Tab */}
-        {!loading && tab === 'applications' && (
-          <div className="space-y-4">
-            {applications.length === 0 && (
-              <div className="text-center py-12 text-gray-400">{t.noItems}</div>
+        ) : (
+          <>
+            {successMsg && (
+              <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                {successMsg}
+              </div>
             )}
-            {applications.map((app) => (
-              <div key={app.id} className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <p className="font-semibold text-gray-900 text-lg">{app.storeName}</p>
-                    <p className="text-sm text-gray-600">
-                      {t.phone}: <span className="font-mono">{app.phone || '—'}</span>
-                    </p>
-                    <p className="text-sm text-gray-600">
-                      {t.location}: {app.governorate}, {app.city}
-                    </p>
-                    <p className="text-xs text-gray-400 mt-1">
-                      {t.submitted}: {new Date(app.submittedAt).toLocaleDateString()}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      onClick={() => handleSellerAction(app.id, 'approve')}
-                      disabled={actionLoading === app.id + 'approve'}
-                      className="px-4 py-2 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors"
-                    >
-                      {actionLoading === app.id + 'approve' ? '…' : t.approve}
-                    </button>
-                    <button
-                      onClick={() => setRejectingId(app.id)}
-                      className="px-4 py-2 bg-red-50 text-red-700 text-sm rounded-lg hover:bg-red-100 border border-red-200 transition-colors"
-                    >
-                      {t.reject}
-                    </button>
-                    <button
-                      onClick={() => handleSellerAction(app.id, 'suspend')}
-                      disabled={actionLoading === app.id + 'suspend'}
-                      className="px-4 py-2 bg-amber-50 text-amber-700 text-sm rounded-lg hover:bg-amber-100 border border-amber-200 transition-colors disabled:opacity-50"
-                    >
-                      {actionLoading === app.id + 'suspend' ? '…' : t.suspend}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Rejection form inline */}
-                {rejectingId === app.id && (
-                  <div className="mt-4 p-4 bg-red-50 rounded-lg border border-red-100">
-                    <label className="block text-sm font-medium text-red-700 mb-2">{t.reason}</label>
-                    <textarea
-                      value={rejectionReason}
-                      onChange={(e) => setRejectionReason(e.target.value)}
-                      rows={3}
-                      className="w-full text-sm border border-red-200 rounded-lg p-2 resize-none focus:outline-none focus:ring-2 focus:ring-red-300"
-                      placeholder="Provide a clear reason for rejection…"
-                    />
-                    <div className="flex gap-2 mt-3">
-                      <button
-                        onClick={() => handleSellerAction(app.id, 'reject', rejectionReason)}
-                        disabled={!rejectionReason.trim() || actionLoading === app.id + 'reject'}
-                        className="px-4 py-2 bg-red-600 text-white text-sm rounded-lg disabled:opacity-50 hover:bg-red-700"
-                      >
-                        {actionLoading === app.id + 'reject' ? '…' : t.confirm}
-                      </button>
-                      <button
-                        onClick={() => { setRejectingId(null); setRejectionReason(''); }}
-                        className="px-4 py-2 text-gray-600 text-sm rounded-lg hover:bg-gray-100"
-                      >
-                        {t.cancel}
-                      </button>
-                    </div>
-                  </div>
-                )}
+            {errorMsg && (
+              <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                {errorMsg}
               </div>
-            ))}
-          </div>
-        )}
-
-        {/* Products Tab */}
-        {!loading && tab === 'products' && (
-          <div className="space-y-4">
-            {pendingProducts.length === 0 && (
-              <div className="text-center py-12 text-gray-400">{t.noItems}</div>
             )}
-            {pendingProducts.map((product) => (
-              <div key={product.id} className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <p className="font-semibold text-gray-900 text-lg">{product.name}</p>
-                    <p className="text-sm text-gray-600">
-                      {t.seller}: {product.sellerName}
-                    </p>
-                    <p className="text-sm text-gray-600">
-                      {t.category}: {product.category} · {t.price}:{' '}
-                      {Number(product.price).toLocaleString()} IQD
-                    </p>
-                    <p className="text-xs text-gray-400 mt-1">
-                      {t.submitted}: {new Date(product.submittedAt).toLocaleDateString()}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      onClick={() => handleProductAction(product.id, 'approve')}
-                      disabled={actionLoading === product.id + 'approve'}
-                      className="px-4 py-2 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700 disabled:opacity-50"
-                    >
-                      {actionLoading === product.id + 'approve' ? '…' : t.approve}
-                    </button>
-                    <button
-                      onClick={() => setRejectingId(product.id)}
-                      className="px-4 py-2 bg-red-50 text-red-700 text-sm rounded-lg hover:bg-red-100 border border-red-200"
-                    >
-                      {t.reject}
-                    </button>
-                    <button
-                      onClick={() => handleProductAction(product.id, 'suspend')}
-                      disabled={actionLoading === product.id + 'suspend'}
-                      className="px-4 py-2 bg-amber-50 text-amber-700 text-sm rounded-lg hover:bg-amber-100 border border-amber-200 disabled:opacity-50"
-                    >
-                      {actionLoading === product.id + 'suspend' ? '…' : t.suspend}
-                    </button>
-                  </div>
-                </div>
 
-                {rejectingId === product.id && (
-                  <div className="mt-4 p-4 bg-red-50 rounded-lg border border-red-100">
-                    <label className="block text-sm font-medium text-red-700 mb-2">{t.reason}</label>
-                    <textarea
-                      value={rejectionReason}
-                      onChange={(e) => setRejectionReason(e.target.value)}
-                      rows={3}
-                      className="w-full text-sm border border-red-200 rounded-lg p-2 resize-none"
-                      placeholder="Provide a reason for rejection…"
-                    />
-                    <div className="flex gap-2 mt-3">
-                      <button
-                        onClick={() => handleProductAction(product.id, 'reject', rejectionReason)}
-                        disabled={!rejectionReason.trim()}
-                        className="px-4 py-2 bg-red-600 text-white text-sm rounded-lg disabled:opacity-50"
-                      >
-                        {t.confirm}
-                      </button>
-                      <button
-                        onClick={() => { setRejectingId(null); setRejectionReason(''); }}
-                        className="px-4 py-2 text-gray-600 text-sm rounded-lg hover:bg-gray-100"
-                      >
-                        {t.cancel}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* AI Stats Tab */}
-        {!loading && tab === 'ai_stats' && aiStats && (
-          <div>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-              {[
-                { label: t.totalPrompts, value: aiStats.totalPrompts, color: 'green' },
-                { label: t.success, value: aiStats.successCount, color: 'emerald' },
-                { label: t.errors, value: aiStats.errorCount, color: 'red' },
-                { label: t.blocked, value: aiStats.blockedCount, color: 'amber' },
-              ].map(({ label, value, color }) => (
-                <div
-                  key={label}
-                  className={`bg-white rounded-xl border border-${color}-100 p-4 text-center shadow-sm`}
-                >
-                  <p className={`text-2xl font-bold text-${color}-700`}>{value}</p>
-                  <p className="text-xs text-gray-500 mt-1">{label}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-6">
-              {/* Feature Breakdown */}
-              <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
-                <h3 className="font-semibold text-gray-800 mb-3">By Feature</h3>
-                {aiStats.featureBreakdown.map(({ feature, count }) => (
-                  <div key={feature} className="flex items-center justify-between py-1.5 border-b border-gray-50">
-                    <span className="text-sm text-gray-600 capitalize">{feature}</span>
-                    <span className="text-sm font-semibold text-gray-900">{count}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Language Breakdown */}
-              <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
-                <h3 className="font-semibold text-gray-800 mb-3">By Language</h3>
-                {aiStats.langBreakdown.map(({ language, count }) => (
-                  <div key={language} className="flex items-center justify-between py-1.5 border-b border-gray-50">
-                    <span className="text-sm text-gray-600">
-                      {language === 'ku' || language === 'ckb' ? '🇮🇶 Kurdish Sorani'
-                        : language === 'ar' ? '🌍 Arabic'
-                        : language === 'en' ? '🇬🇧 English'
-                        : language}
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE7DF]">
+              <div className="flex gap-2">
+                {(['applications', 'products', 'ai_stats'] as Tab[]).map((t_) => (
+                  <button
+                    key={t_}
+                    type="button"
+                    onClick={() => setTab(t_)}
+                    className={`inline-flex items-center gap-2 rounded-t-xl px-4 py-2.5 text-sm font-bold transition-colors ${
+                      tab === t_
+                        ? 'bg-[#657A52] text-white'
+                        : 'text-neutral-600 hover:bg-white hover:text-neutral-950'
+                    }`}
+                  >
+                    <span>
+                      {t_ === 'applications' ? t.applications : t_ === 'products' ? t.products : t.aiStats}
                     </span>
-                    <span className="text-sm font-semibold text-gray-900">{count}</span>
+                    {t_ === 'applications' && pendingCount > 0 && (
+                      <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-black text-white">
+                        {pendingCount}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              {tab === 'applications' && (
+                <div className="mb-2 flex gap-1 rounded-xl border border-[#EAE7DF] bg-white p-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllStores(false)}
+                    className={`rounded-lg px-3 py-1 text-xs font-bold ${
+                      !showAllStores ? 'bg-[#FFF5DD] text-[#8C5E00]' : 'text-neutral-600'
+                    }`}
+                  >
+                    {t.pendingOnly}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAllStores(true)}
+                    className={`rounded-lg px-3 py-1 text-xs font-bold ${
+                      showAllStores ? 'bg-[#FFF5DD] text-[#8C5E00]' : 'text-neutral-600'
+                    }`}
+                  >
+                    {t.allStores}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {loading && (
+              <div className="flex items-center gap-2 py-8 text-neutral-500">
+                <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#657A52] border-t-transparent" />
+                <span className="text-sm">{t.loading}</span>
+              </div>
+            )}
+
+            {!loading && tab === 'applications' && (
+              <div className="space-y-4">
+                {applications.length === 0 && (
+                  <div className="rounded-2xl border border-[#EAE7DF] bg-white py-12 text-center text-sm text-neutral-500">
+                    {t.noItems}
+                  </div>
+                )}
+                {applications.map((app) => (
+                  <div key={app.id} className="rounded-2xl border border-[#EAE7DF] bg-white p-5 shadow-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-lg font-black text-neutral-950">{app.storeName}</p>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                              app.approvalStatus === 'approved'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : app.approvalStatus === 'rejected'
+                                  ? 'bg-red-100 text-red-700'
+                                  : app.approvalStatus === 'suspended'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-[#FFF5DD] text-[#8C5E00]'
+                            }`}
+                          >
+                            {t.statusLabels[app.approvalStatus]}
+                          </span>
+                        </div>
+                        {app.applicantName && (
+                          <p className="text-sm text-neutral-700">
+                            {t.applicant}: <span className="font-semibold">{app.applicantName}</span>
+                          </p>
+                        )}
+                        {app.applicantEmail && (
+                          <p className="text-sm text-neutral-700">
+                            {t.email}: <span className="font-mono text-xs">{app.applicantEmail}</span>
+                          </p>
+                        )}
+                        <p className="text-sm text-neutral-600">
+                          {t.phone}: <span className="font-mono" dir="ltr">{app.phone || '—'}</span>
+                        </p>
+                        <p className="text-sm text-neutral-600">
+                          {t.location}: {app.storeAddress || [app.governorate, app.city].filter(Boolean).join(', ') || '—'}
+                        </p>
+                        {app.storeDescription && (
+                          <p className="mt-1 text-xs leading-relaxed text-neutral-500">
+                            {app.storeDescription}
+                          </p>
+                        )}
+                        <p className="mt-1 text-xs text-neutral-400">
+                          {t.submitted}: {new Date(app.submittedAt).toLocaleString()}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        {app.approvalStatus !== 'approved' && (
+                          <button
+                            type="button"
+                            onClick={() => handleSellerAction(app.id, 'approve')}
+                            disabled={actionLoading === app.id + 'approve'}
+                            className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            {actionLoading === app.id + 'approve' ? '…' : t.approve}
+                          </button>
+                        )}
+                        {app.approvalStatus !== 'rejected' && (
+                          <button
+                            type="button"
+                            onClick={() => setRejectingId(app.id)}
+                            className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-bold text-red-700 transition-colors hover:bg-red-100"
+                          >
+                            {t.reject}
+                          </button>
+                        )}
+                        {app.approvalStatus === 'approved' && (
+                          <button
+                            type="button"
+                            onClick={() => handleSellerAction(app.id, 'suspend')}
+                            disabled={actionLoading === app.id + 'suspend'}
+                            className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-bold text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50"
+                          >
+                            {actionLoading === app.id + 'suspend' ? '…' : t.suspend}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {rejectingId === app.id && (
+                      <div className="mt-4 rounded-xl border border-red-100 bg-red-50 p-4">
+                        <label className="mb-2 block text-sm font-semibold text-red-800">{t.reason}</label>
+                        <textarea
+                          value={rejectionReason}
+                          onChange={(e) => setRejectionReason(e.target.value)}
+                          rows={3}
+                          className="w-full resize-none rounded-lg border border-red-200 bg-white p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-red-300"
+                        />
+                        <div className="mt-3 flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleSellerAction(app.id, 'reject', rejectionReason)}
+                            disabled={!rejectionReason.trim() || actionLoading === app.id + 'reject'}
+                            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                          >
+                            {actionLoading === app.id + 'reject' ? '…' : t.confirm}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRejectingId(null);
+                              setRejectionReason('');
+                            }}
+                            className="rounded-lg px-4 py-2 text-sm font-semibold text-neutral-600 hover:bg-white"
+                          >
+                            {t.cancel}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
-            </div>
-          </div>
+            )}
+
+            {!loading && tab === 'products' && (
+              <div className="space-y-4">
+                {pendingProducts.length === 0 && (
+                  <div className="rounded-2xl border border-[#EAE7DF] bg-white py-12 text-center text-sm text-neutral-500">
+                    {t.noItems}
+                  </div>
+                )}
+                {pendingProducts.map((product) => (
+                  <div key={product.id} className="rounded-2xl border border-[#EAE7DF] bg-white p-5 shadow-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <p className="text-lg font-bold text-neutral-950">{product.name}</p>
+                        <p className="text-sm text-neutral-600">
+                          {t.seller}: {product.sellerName}
+                        </p>
+                        <p className="text-sm text-neutral-600">
+                          {t.category}: {product.category} · {t.price}: {Number(product.price).toLocaleString()} IQD
+                        </p>
+                        <p className="mt-1 text-xs text-neutral-400">
+                          {t.submitted}: {new Date(product.submittedAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleProductAction(product.id, 'approve')}
+                          disabled={actionLoading === product.id + 'approve'}
+                          className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          {actionLoading === product.id + 'approve' ? '…' : t.approve}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRejectingId(product.id)}
+                          className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-bold text-red-700 hover:bg-red-100"
+                        >
+                          {t.reject}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleProductAction(product.id, 'suspend')}
+                          disabled={actionLoading === product.id + 'suspend'}
+                          className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                        >
+                          {actionLoading === product.id + 'suspend' ? '…' : t.suspend}
+                        </button>
+                      </div>
+                    </div>
+
+                    {rejectingId === product.id && (
+                      <div className="mt-4 rounded-xl border border-red-100 bg-red-50 p-4">
+                        <label className="mb-2 block text-sm font-medium text-red-700">{t.reason}</label>
+                        <textarea
+                          value={rejectionReason}
+                          onChange={(e) => setRejectionReason(e.target.value)}
+                          rows={3}
+                          className="w-full resize-none rounded-lg border border-red-200 bg-white p-2 text-sm"
+                        />
+                        <div className="mt-3 flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleProductAction(product.id, 'reject', rejectionReason)}
+                            disabled={!rejectionReason.trim()}
+                            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+                          >
+                            {t.confirm}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRejectingId(null);
+                              setRejectionReason('');
+                            }}
+                            className="rounded-lg px-4 py-2 text-sm text-neutral-600 hover:bg-white"
+                          >
+                            {t.cancel}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {!loading && tab === 'ai_stats' && aiStats && (
+              <div>
+                <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+                  {[
+                    { label: t.totalPrompts, value: aiStats.totalPrompts },
+                    { label: t.success, value: aiStats.successCount },
+                    { label: t.errors, value: aiStats.errorCount },
+                    { label: t.blocked, value: aiStats.blockedCount },
+                  ].map(({ label, value }) => (
+                    <div key={label} className="rounded-2xl border border-[#EAE7DF] bg-white p-4 text-center shadow-xs">
+                      <p className="text-2xl font-black text-neutral-950">{value}</p>
+                      <p className="mt-1 text-xs text-neutral-500">{label}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid gap-6 md:grid-cols-2">
+                  <div className="rounded-2xl border border-[#EAE7DF] bg-white p-5 shadow-xs">
+                    <h3 className="mb-3 font-bold text-neutral-800">By Feature</h3>
+                    {aiStats.featureBreakdown.map(({ feature, count }) => (
+                      <div key={feature} className="flex items-center justify-between border-b border-neutral-100 py-1.5">
+                        <span className="text-sm capitalize text-neutral-600">{feature}</span>
+                        <span className="text-sm font-bold text-neutral-900">{count}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="rounded-2xl border border-[#EAE7DF] bg-white p-5 shadow-xs">
+                    <h3 className="mb-3 font-bold text-neutral-800">By Language</h3>
+                    {aiStats.langBreakdown.map(({ language: l, count }) => (
+                      <div key={l} className="flex items-center justify-between border-b border-neutral-100 py-1.5">
+                        <span className="text-sm text-neutral-600">
+                          {l === 'ku' || l === 'ckb' ? 'Kurdish Sorani' : l === 'ar' ? 'Arabic' : l === 'en' ? 'English' : l}
+                        </span>
+                        <span className="text-sm font-bold text-neutral-900">{count}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

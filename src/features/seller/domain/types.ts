@@ -7,6 +7,8 @@ export type SellerApprovalStatus = 'pending' | 'approved' | 'rejected' | 'suspen
 export interface SellerApplicationRecord {
   id: string;
   userId: string;
+  applicantName?: string;
+  applicantEmail?: string;
   storeName: string;
   storeAddress: string;
   storeDescription: string;
@@ -15,24 +17,24 @@ export interface SellerApplicationRecord {
   governorate: string;
   city: string;
   approvalStatus: SellerApprovalStatus;
+  verificationStatus: string;
+  isActive: boolean;
   rejectionReason?: string;
   submittedAt: string;
   reviewedAt?: string;
   reviewedBy?: string;
 }
 
-/** Repository interface for admin seller approval */
-export interface SellerApprovalRepository {
-  getPendingApplications(): Promise<SellerApplicationRecord[]>;
-  approve(sellerId: string, adminId: string): Promise<void>;
-  reject(sellerId: string, adminId: string, reason: string): Promise<void>;
-  suspend(sellerId: string, adminId: string, reason?: string): Promise<void>;
+export interface SellerDecisionResult {
+  email: string | null;
+  emailSent: boolean;
+  emailError?: string;
 }
 
 /** Allowed transitions */
 export const ALLOWED_SELLER_TRANSITIONS: Record<SellerApprovalStatus, SellerApprovalStatus[]> = {
   pending: ['approved', 'rejected'],
   approved: ['suspended', 'rejected'],
-  rejected: ['pending'],
+  rejected: ['pending', 'approved'],
   suspended: ['approved', 'rejected'],
 };

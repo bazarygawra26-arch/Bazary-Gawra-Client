@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { authorizeRequest } from '../../../../server/auth/authorization';
+import { authorizeRequest, isAdminRole } from '../../../../server/auth/authorization';
+import { supabaseAdmin } from '../../../../server/db/supabaseAdmin';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -13,7 +14,9 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const [sellerResult, supplierResult] = await Promise.all([
+  const isAdmin = isAdminRole(authorization.role);
+
+  const [sellerResult, supplierResult, pendingSellersResult] = await Promise.all([
     authorization.client
       .from('sellers')
       .select('id, slug, name_en, verification_status, is_active')
@@ -24,6 +27,16 @@ export async function GET(request: NextRequest) {
       .select('id, business_name, verification_status, is_active')
       .eq('owner_id', authorization.id)
       .maybeSingle(),
+    isAdmin && supabaseAdmin
+      ? supabaseAdmin
+          .from('sellers')
+          .select('id, name_en, name_ku, phone, address, created_at', { count: 'exact' })
+          .eq('is_demo', false)
+          .not('owner_id', 'is', null)
+          .in('verification_status', ['pending', 'unverified'])
+          .order('created_at', { ascending: false })
+          .limit(5)
+      : Promise.resolve({ data: [], count: 0, error: null }),
   ]);
 
   const supplierSchemaUnavailable =
@@ -53,10 +66,23 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Account identity could not be loaded.' }, { status: 503 });
   }
 
+  const pendingSellerNotifications = isAdmin && Array.isArray(pendingSellersResult.data)
+    ? pendingSellersResult.data.map((row: any) => ({
+        id: row.id,
+        storeName: row.name_ku || row.name_en || 'Store',
+        phone: row.phone || '',
+        address: row.address || '',
+        createdAt: row.created_at,
+      }))
+    : [];
+
   return NextResponse.json(
     {
       email: userData.user.email || '',
-      roles: [...roles].filter((role) => role !== 'admin'),
+      roles: [...roles].filter((role) => role !== 'admin' && role !== 'super_admin'),
+      isAdmin,
+      pendingSellerCount: isAdmin ? (pendingSellersResult.count || pendingSellerNotifications.length) : 0,
+      pendingSellerNotifications,
       seller: sellerResult.data,
       supplier: supplierSchemaUnavailable ? null : supplierResult.data,
       supplierAvailable: !supplierSchemaUnavailable,

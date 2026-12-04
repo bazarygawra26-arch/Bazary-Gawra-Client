@@ -7,7 +7,7 @@ export type Json =
   | Json[];
 
 export type LangCode = 'en' | 'ku' | 'ar';
-export type MarketplaceRole = 'buyer' | 'seller' | 'retailer' | 'supplier' | 'admin';
+export type MarketplaceRole = 'buyer' | 'seller' | 'retailer' | 'supplier' | 'admin' | 'super_admin';
 
 export interface Database {
   public: {

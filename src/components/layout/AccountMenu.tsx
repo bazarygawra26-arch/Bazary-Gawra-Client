@@ -3,15 +3,26 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ChevronDown, CircleUserRound, LogOut, Store, Truck } from 'lucide-react';
+import { Bell, ChevronDown, CircleUserRound, LogOut, ShieldCheck, Store, Truck } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { getSupabaseAuthHeaders } from '../../lib/supabase/authHeaders';
 import { supabaseBrowserClient } from '../../lib/supabase/client';
 import { MarketplaceRole } from '../../types/database';
 
+interface PendingSellerNotification {
+  id: string;
+  storeName: string;
+  phone: string;
+  address: string;
+  createdAt: string;
+}
+
 interface AccountNavigation {
   email: string;
   roles: MarketplaceRole[];
+  isAdmin?: boolean;
+  pendingSellerCount?: number;
+  pendingSellerNotifications?: PendingSellerNotification[];
   seller: {
     id: string;
     slug: string;
@@ -41,12 +52,18 @@ export function AccountMenu() {
   const isKu = locale === 'ku';
   const isAr = locale === 'ar';
   const [isOpen, setIsOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [state, setState] = useState<AccountState>({ status: 'loading' });
   const rootRef = useRef<HTMLDivElement>(null);
 
   const copy = {
     account: isKu ? 'هەژمار' : isAr ? 'الحساب' : 'Account',
+    adminPanel: isKu ? 'پانێلی ئەدمین' : isAr ? 'لوحة الإدارة' : 'Admin Panel',
+    notifications: isKu ? 'ئاگادارکردنەوەکان' : isAr ? 'الإشعارات' : 'Notifications',
+    noPendingNotifs: isKu ? 'هیچ داواکارییەکی نوێی فرۆشگا نییە.' : isAr ? 'لا توجد طلبات متاجر جديدة.' : 'No new store applications.',
+    pendingStoreTitle: isKu ? 'داواکاری نوێی فرۆشگا' : isAr ? 'طلب متجر جديد' : 'New store application',
+    openAdminReview: isKu ? 'پێداچوونەوە لە پانێلی ئەدمین' : isAr ? 'مراجعة في لوحة الإدارة' : 'Review in Admin Panel',
     signIn: isKu ? 'چوونەژوورەوە' : isAr ? 'تسجيل الدخول' : 'Sign in',
     createAccount: isKu ? 'دروستکردنی هەژمار' : isAr ? 'إنشاء حساب' : 'Create account',
     becomeSeller: isKu ? 'بوون بە فرۆشیار' : isAr ? 'انضم كبائع' : 'Become a seller',
@@ -86,7 +103,8 @@ export function AccountMenu() {
       seller: copy.seller,
       supplier: copy.supplier,
       retailer: copy.retailer,
-      admin: copy.account,
+      admin: copy.adminPanel,
+      super_admin: copy.adminPanel,
     })[role];
 
   function applicationStatus(status: string, isActive: boolean) {
@@ -97,13 +115,19 @@ export function AccountMenu() {
   }
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen && !notifOpen) return;
 
     const closeOnOutsideClick = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setIsOpen(false);
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setIsOpen(false);
+        setNotifOpen(false);
+      }
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsOpen(false);
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+        setNotifOpen(false);
+      }
     };
 
     document.addEventListener('mousedown', closeOnOutsideClick);
@@ -112,7 +136,7 @@ export function AccountMenu() {
       document.removeEventListener('mousedown', closeOnOutsideClick);
       document.removeEventListener('keydown', closeOnEscape);
     };
-  }, [isOpen]);
+  }, [isOpen, notifOpen]);
 
   useEffect(() => {
     let mounted = true;
@@ -153,12 +177,15 @@ export function AccountMenu() {
     }
 
     void loadAccount();
+    const handleRefresh = () => void loadAccount();
+    window.addEventListener('bazary-account-refresh', handleRefresh);
     const { data: authListener } = supabaseBrowserClient?.auth.onAuthStateChange(() => {
       window.setTimeout(() => void loadAccount(), 0);
     }) || { data: { subscription: null } };
 
     return () => {
       mounted = false;
+      window.removeEventListener('bazary-account-refresh', handleRefresh);
       authListener.subscription?.unsubscribe();
     };
   }, [locale, copy.permissionError]);
@@ -188,21 +215,91 @@ export function AccountMenu() {
     state.status === 'authenticated' &&
     state.account.seller?.verification_status === 'verified' &&
     state.account.seller.is_active;
+  const isAdmin = state.status === 'authenticated' && Boolean(state.account.isAdmin);
+  const pendingSellerCount =
+    state.status === 'authenticated' ? state.account.pendingSellerCount || 0 : 0;
+  const pendingSellerNotifications =
+    state.status === 'authenticated' ? state.account.pendingSellerNotifications || [] : [];
 
   return (
-    <div className="relative shrink-0" ref={rootRef} dir={dir}>
+    <div className="relative flex shrink-0 items-center gap-1.5" ref={rootRef} dir={dir}>
+      {isAdmin && (
+        <button
+          type="button"
+          aria-expanded={notifOpen}
+          aria-label={copy.notifications}
+          onClick={() => {
+            setNotifOpen((open) => !open);
+            setIsOpen(false);
+          }}
+          className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#EAE7DF] bg-white text-neutral-800 shadow-xs transition hover:border-[#D8D4C8] hover:bg-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C5E00]"
+        >
+          <Bell className="h-4 w-4 text-[#8C5E00]" aria-hidden="true" />
+          {pendingSellerCount > 0 && (
+            <span className="absolute -end-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-black text-white">
+              {pendingSellerCount}
+            </span>
+          )}
+        </button>
+      )}
+
       <button
         type="button"
         aria-expanded={isOpen}
         aria-haspopup="true"
         aria-controls="account-menu-panel"
-        onClick={() => setIsOpen((open) => !open)}
+        onClick={() => {
+          setIsOpen((open) => !open);
+          setNotifOpen(false);
+        }}
         className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#EAE7DF] bg-white px-3 text-sm font-semibold text-neutral-800 shadow-xs transition hover:border-[#D8D4C8] hover:bg-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C5E00]"
       >
         <CircleUserRound className="h-4 w-4 text-[#657A52]" aria-hidden="true" />
         <span className="hidden sm:inline">{copy.account}</span>
         <ChevronDown className={`h-3.5 w-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
+
+      {isAdmin && notifOpen && (
+        <div
+          className="absolute end-0 top-full z-50 mt-2 max-h-[min(75vh,28rem)] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border border-[#EAE7DF] bg-white p-3 shadow-xl"
+        >
+          <div className="mb-2 flex items-center justify-between border-b border-[#EAE7DF] pb-2">
+            <span className="text-sm font-bold text-neutral-900">{copy.notifications}</span>
+            {pendingSellerCount > 0 && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                {pendingSellerCount}
+              </span>
+            )}
+          </div>
+          {pendingSellerNotifications.length === 0 ? (
+            <p className="py-4 text-center text-xs text-neutral-500">{copy.noPendingNotifs}</p>
+          ) : (
+            <div className="space-y-2">
+              {pendingSellerNotifications.map((item) => (
+                <Link
+                  key={item.id}
+                  href={localize('/admin')}
+                  onClick={() => setNotifOpen(false)}
+                  className="block rounded-xl border border-[#EAE7DF] bg-[#FAF9F6] p-2.5 transition hover:border-[#F4B942] hover:bg-[#FFF8E8]"
+                >
+                  <p className="text-xs font-bold text-[#8C5E00]">{copy.pendingStoreTitle}</p>
+                  <p className="mt-0.5 text-sm font-bold text-neutral-900">{item.storeName}</p>
+                  <p className="mt-0.5 text-[11px] text-neutral-500">
+                    {[item.phone, item.address].filter(Boolean).join(' · ')}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          )}
+          <Link
+            href={localize('/admin')}
+            onClick={() => setNotifOpen(false)}
+            className="mt-3 flex min-h-9 items-center justify-center rounded-xl bg-[#F4B942] px-3 text-xs font-bold text-neutral-950 transition hover:bg-[#E2A732]"
+          >
+            {copy.openAdminReview}
+          </Link>
+        </div>
+      )}
 
       {isOpen && (
         <div
@@ -250,6 +347,18 @@ export function AccountMenu() {
                 </p>
               </div>
               <div className="border-t border-[#EAE7DF]" />
+
+              {isAdmin && (
+                <Link href={localize('/admin')} onClick={() => setIsOpen(false)} className={linkClass}>
+                  <ShieldCheck className="h-4 w-4 text-[#8C5E00]" aria-hidden="true" />
+                  {copy.adminPanel}
+                  {pendingSellerCount > 0 && (
+                    <span className="ms-auto rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-black text-white">
+                      {pendingSellerCount}
+                    </span>
+                  )}
+                </Link>
+              )}
 
               {state.account.seller && (
                 <>

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { env } from '../../../../config/env';
 import { validateLocation } from '../../../../server/locations';
 import { supabaseAdmin } from '../../../../server/db/supabaseAdmin';
+import { createNotification } from '../../../../server/db/repositories/notifications';
 import { Database } from '../../../../types/database';
 
 export const dynamic = 'force-dynamic';
@@ -195,8 +196,94 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Registration could not be completed.' }, { status: 502 });
   }
 
+  // Ensure profile and seller application exist in the live database even if DB triggers lag
+  if (supabaseAdmin && registration.role === 'seller') {
+    try {
+      await (supabaseAdmin as any).from('profiles').upsert(
+        {
+          id: data.user.id,
+          full_name: registration.full_name,
+          phone: fullPhone,
+          role: 'seller',
+        },
+        { onConflict: 'id' }
+      );
+
+      const { data: existingSeller } = await supabaseAdmin
+        .from('sellers')
+        .select('id')
+        .eq('owner_id', data.user.id)
+        .maybeSingle();
+
+      let sellerId = existingSeller?.id || '';
+      if (!existingSeller) {
+        const slugBase =
+          registration.store_name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/(^-|-$)/g, '') || 'seller';
+        const slug = `${slugBase}-${data.user.id.slice(0, 8)}`;
+        const fullAddress = [registration.store_address, location.city, location.governorate]
+          .filter(Boolean)
+          .join(' — ');
+
+        const { data: insertedSeller, error: sellerInsertError } = await supabaseAdmin
+          .from('sellers')
+          .insert({
+            owner_id: data.user.id,
+            slug,
+            name_en: registration.store_name,
+            name_ku: registration.store_name,
+            name_ar: registration.store_name,
+            description_en: registration.store_description,
+            address: fullAddress,
+            phone: fullPhone,
+            whatsapp: fullPhone,
+            verification_status: 'pending',
+            is_active: false,
+            is_demo: false,
+          })
+          .select('id')
+          .maybeSingle();
+
+        if (sellerInsertError) {
+          console.error('Failed to ensure seller application row:', sellerInsertError);
+        } else if (insertedSeller?.id) {
+          sellerId = insertedSeller.id;
+        }
+      }
+
+      // Notify all admins / super_admins about the new pending seller application
+      const { data: admins } = await (supabaseAdmin as any)
+        .from('profiles')
+        .select('id')
+        .in('role', ['admin', 'super_admin']);
+
+      if (Array.isArray(admins)) {
+        await Promise.allSettled(
+          admins.map((admin: { id: string }) =>
+            createNotification({
+              user_id: admin.id,
+              title_en: 'New Seller Store Application',
+              title_ku: 'داواکاری نوێی فرۆشگا',
+              title_ar: 'طلب متجر جديد',
+              message_en: `${registration.store_name} (${registration.email.trim()}) applied to open a store.`,
+              message_ku: `فرۆشگای ${registration.store_name} (${registration.email.trim()}) داواکاری کردنەوەی فرۆشگای نارد.`,
+              message_ar: `تقدم متجر ${registration.store_name} (${registration.email.trim()}) بطلب فتح متجر.`,
+              type: 'general',
+              reference_id: sellerId || data.user!.id,
+            })
+          )
+        );
+      }
+    } catch (ensureErr) {
+      console.warn('Post-signup seller/notification sync warning:', ensureErr);
+    }
+  }
+
   return NextResponse.json(
     {
+      role: registration.role,
       session: data.session
         ? {
             access_token: data.session.access_token,

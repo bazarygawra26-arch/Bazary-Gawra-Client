@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/server/db/supabaseAdmin';
+import { authorizeAdminRequest } from '@/server/auth/authorization';
 
 /** GET /api/admin/ai/stats — AI usage statistics for the admin panel */
 export async function GET(request: NextRequest) {
+  const authorization = await authorizeAdminRequest(request);
+  if (!authorization.ok) {
+    return NextResponse.json({ error: authorization.message }, { status: authorization.status });
+  }
+
   try {
     if (!supabaseAdmin) return NextResponse.json({ error: 'Database not configured.' }, { status: 503 });
 

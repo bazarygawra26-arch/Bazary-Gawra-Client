@@ -6,5 +6,5 @@ export default async function LocalizedSellerAdminRedirect({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
-  redirect(`/${locale || 'ku'}/seller/dashboard?tab=admin`);
+  redirect(`/${locale || 'ku'}/admin`);
 }

@@ -35,7 +35,18 @@ const publicRoles: readonly MarketplaceRole[] = [
   'retailer',
   'supplier',
   'admin',
+  'super_admin',
 ];
+
+export function isAdminRole(role?: MarketplaceRole | string | null): boolean {
+  return role === 'admin' || role === 'super_admin';
+}
+
+export async function authorizeAdminRequest(
+  request: NextRequest
+): Promise<AuthorizationResult> {
+  return authorizeRequest(request, ['admin', 'super_admin']);
+}
 
 export async function authorizeRequest(
   request: NextRequest,

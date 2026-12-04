@@ -13,7 +13,7 @@ import { MarketplaceRole } from '../../types/database';
 import { supabaseBrowserClient } from '../../lib/supabase/client';
 import { getSupabaseAuthHeaders } from '../../lib/supabase/authHeaders';
 
-type AccountRole = Exclude<MarketplaceRole, 'admin'>;
+type AccountRole = Exclude<MarketplaceRole, 'admin' | 'super_admin'>;
 type AuthMode = 'login' | 'register';
 
 interface AuthFormProps {
@@ -141,10 +141,10 @@ export function AuthForm({ mode }: AuthFormProps) {
         ? 'تحقق من بريدك الإلكتروني لتأكيد حسابك.'
         : 'Check your email to confirm your account.',
     sellerPending: isKu
-      ? 'هەژمارەکەت دوای پشتڕاستکردنەوەی ئیمەیڵ چاوەڕێی پێداچوونەوەی داواکاری فرۆشگا دەبێت.'
+      ? 'داواکاری کردنەوەی فرۆشگاکەت بە سەرکەوتوویی نێردرا! تکایە ئیمەیڵەکەت بپشکنە؛ دوای پەسەندکردنی لەلایەن ئەدمینەوە نامەی ئاگادارکردنەوەت بۆ دێت بۆ ئەوەی بتوانیت کاڵا بڵاوبکەیتەوە.'
       : isAr
-        ? 'بعد تأكيد البريد الإلكتروني، سيبقى طلب المتجر قيد المراجعة.'
-        : 'After email confirmation, your store application will await review.',
+        ? 'تم إرسال طلب فتح متجرك بنجاح! يرجى التحقق من بريدك الإلكتروني؛ سيتم إشعارك عبر البريد الإلكتروني فور موافقة الإدارة لتتمكن من نشر المنتجات.'
+        : 'Your store application has been submitted! Please check your email—once the admin approves your store, you will receive an email confirmation and can start posting products.',
     supplierPending: isKu
       ? 'هەژمارەکەت دوای پشتڕاستکردنەوەی ئیمەیڵ چاوەڕێی پێداچوونەوەی داواکاری دابینکەر دەبێت.'
       : isAr
@@ -245,6 +245,18 @@ export function AuthForm({ mode }: AuthFormProps) {
     setBusinessAddress('');
     setBusinessDescription('');
     setCategorySlugs([]);
+  }
+
+  function resetRegistrationFields() {
+    setFullName('');
+    setEmail('');
+    setPassword('');
+    setConfirmPassword('');
+    setPhone('');
+    setCountryCode('IQ');
+    setGovernorateCode('');
+    setCity('');
+    resetRoleSpecificFields();
   }
 
   function handleRoleSelection(nextRole: AccountRole) {
@@ -386,13 +398,16 @@ export function AuthForm({ mode }: AuthFormProps) {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Registration failed.');
 
-        if (!result.session) {
+        const submittedRole = selectedRole;
+        resetRegistrationFields();
+
+        if (submittedRole === 'seller' || !result.session) {
           setNotice(
-            selectedRole === 'seller'
+            submittedRole === 'seller'
               ? copy.sellerPending
-              : selectedRole === 'supplier'
+              : submittedRole === 'supplier'
                 ? copy.supplierPending
-                : selectedRole === 'retailer'
+                : submittedRole === 'retailer'
                   ? copy.buyerCreated
                   : copy.checkEmail
           );

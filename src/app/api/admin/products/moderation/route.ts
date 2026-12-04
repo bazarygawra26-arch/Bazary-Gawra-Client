@@ -5,16 +5,14 @@ import {
   rejectProduct,
   suspendProduct,
 } from '@/features/products/data/productModerationService';
-
-// All admin routes require service role or admin profile check.
-// In a production system, verify the caller is an admin via Supabase Auth.
-function getAdminId(request: NextRequest): string | null {
-  // For now, trust the X-Admin-Id header (set by server-side admin dashboard calls)
-  // TODO: replace with proper JWT admin role verification
-  return request.headers.get('x-admin-id') || request.headers.get('x-user-id');
-}
+import { authorizeAdminRequest } from '@/server/auth/authorization';
 
 export async function GET(request: NextRequest) {
+  const authorization = await authorizeAdminRequest(request);
+  if (!authorization.ok) {
+    return NextResponse.json({ error: authorization.message }, { status: authorization.status });
+  }
+
   try {
     const { searchParams } = new URL(request.url);
     const limit = Number(searchParams.get('limit') || 50);
@@ -29,10 +27,11 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const adminId = getAdminId(request);
-  if (!adminId) {
-    return NextResponse.json({ error: 'Admin authorization required.' }, { status: 401 });
+  const authorization = await authorizeAdminRequest(request);
+  if (!authorization.ok) {
+    return NextResponse.json({ error: authorization.message }, { status: authorization.status });
   }
+  const adminId = authorization.id;
 
   try {
     const body = await request.json();
